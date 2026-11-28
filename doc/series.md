@@ -696,6 +696,324 @@ $withNulls = new Series('x', [1, null, 2, null, 3]);
 $withNulls->dropNulls(); // [1, 2, 3]
 ```
 
+## Modify / Select
+
+### In-place methods
+
+The following methods mutate the Series in place (like Python) and return `void`:
+
+```{php:method} append(Series $other): void
+```
+
+Append another Series to this one.
+
+```{php:method} extend(Series $other): void
+```
+
+Extend this Series with the values of another Series.
+
+```{php:method} clear(int $n = 0): void
+```
+
+Clear the Series in place, keeping at most the first `n` elements (retains the dtype).
+
+```{php:method} extendConstant(mixed $value, int $n): void
+```
+
+Extend the Series in place with `n` copies of a constant value.
+
+```{php:method} set(Series $mask, mixed $value): void
+```
+
+Set `value` where the boolean mask is true.
+
+```{php:method} scatter(array $indices, Series $values): void
+```
+
+Set values at the given index locations. `indices` and `values` must have equal length.
+
+```php
+$s = new Series('x', [1, 2, 3]);
+$s->append(new Series('y', [4, 5]));   // [1, 2, 3, 4, 5]
+$s->extendConstant(9, 2);               // [1, 2, 3, 4, 5, 9, 9]
+$s->clear(3);                           // [1, 2, 3]
+$s->set(new Series('m', [true, false, true]), 0);        // [0, 2, 0]
+$s->scatter([0, 2], new Series('v', [100, 300]));        // [100, 2, 300]
+```
+
+### Selection and ordering
+
+```{php:method} argSort(bool $descending = false, bool $nullsLast = false): Series
+```
+
+Get the index values that would sort this Series.
+
+```{php:method} topK(int $k = 5): Series
+```
+
+Return the `k` largest elements.
+
+```{php:method} bottomK(int $k = 5): Series
+```
+
+Return the `k` smallest elements.
+
+```{php:method} topKBy(array $by, int $k = 5, bool $reverse = false): Series
+```
+
+Return the `k` largest elements of this Series, selected by the `k` largest values of the `by` Series (array of Series). `bottomKBy` is the mirror image.
+
+```{php:method} filter(Series $predicate): Series
+```
+
+Filter elements by a boolean mask Series.
+
+```{php:method} gather(array $indices, bool $nullOnOob = false): Series
+```
+
+Take values by index. With `nullOnOob: true`, out-of-bounds indices produce null.
+
+```{php:method} gatherEvery(int $n, int $offset = 0): Series
+```
+
+Take every `n`th value, starting at `offset`.
+
+```{php:method} limit(int $n = 10): Series
+```
+
+Get the first `n` elements (alias of `head`).
+
+```{php:method} newFromIndex(int $index, int $length): Series
+```
+
+Create a new Series of `length` filled with the value at `index`.
+
+```{php:method} rechunk(bool $inPlace = false): ?Series
+```
+
+Create a single chunk of memory. With `inPlace: true` mutates and returns `null`, otherwise returns a new Series.
+
+```{php:method} shift(int $n = 1, mixed $fillValue = null): Series
+```
+
+Shift values by `n` indices; shifted-in values are null unless `fillValue` is given.
+
+```{php:method} zipWith(Series $mask, Series $other): Series
+```
+
+Where the boolean mask is true the value from this Series is kept, otherwise the value from `$other`.
+
+```php
+$s = new Series('x', [3, 1, 4, 1, 5, 9, 2, 6]);
+$s->argSort()->toArray();        // [1, 3, 6, 0, 2, 4, 7, 5]
+$s->topK(3)->toArray();          // [9, 6, 5]
+$s->bottomK(2)->toArray();       // [1, 1]
+$s->gather([0, 2, 7])->toArray();// [3, 4, 6]
+$s->gatherEvery(2, 1)->toArray();// [1, 1, 9, 6]
+$s->limit(3)->toArray();         // [3, 1, 4]
+(new Series('x', [10, 20, 30]))->newFromIndex(1, 2)->toArray(); // [20, 20]
+$s->shift(2)->toArray();         // [null, null, 3, 1, 4, 1, 5, 9]
+```
+
+### Numeric rounding
+
+```{php:method} ceil(): Series
+```
+
+Round up to the nearest integer value.
+
+```{php:method} floor(): Series
+```
+
+Round down to the nearest integer value.
+
+```{php:method} round(int $decimals = 0, string $mode = "halfToEven"): Series
+```
+
+Round floating point data by `decimals` digits. `mode`: `halfToEven` (default), `halfAwayFromZero`, `toZero`.
+
+```{php:method} roundSigFigs(int $digits): Series
+```
+
+Round to `digits` significant figures.
+
+```{php:method} truncate(int $decimals = 0): Series
+```
+
+Truncate numeric data toward zero to `decimals` decimal places.
+
+```{php:method} clip(mixed $lowerBound = null, mixed $upperBound = null): Series
+```
+
+Set values outside the given boundaries to the boundary value. Both bounds are nullable.
+
+```php
+$f = new Series('f', [1.5, 2.7, -1.2]);
+$f->ceil()->toArray();    // [2.0, 3.0, -1.0]
+$f->floor()->toArray();   // [1.0, 2.0, -2.0]
+$f->round(0)->toArray();  // [2.0, 3.0, -1.0]
+$f->truncate(0)->toArray();// [1.0, 2.0, -1.0]
+$s = new Series('x', [1, 5, 10]);
+$s->clip(2, 8)->toArray();        // [2, 5, 8]
+$s->clip(lowerBound: 2)->toArray();// [2, 5, 10]
+```
+
+### Null / NaN handling
+
+```{php:method} dropNans(): Series
+```
+
+Drop all floating point NaN values.
+
+```{php:method} fillNan(mixed $value): Series
+```
+
+Fill NaN values with a fill value.
+
+```{php:method} fillNull(mixed $value = null, ?string $strategy = null, ?int $limit = null): Series
+```
+
+Fill null values with `value` (takes precedence) or a `strategy`: `forward`, `backward`, `min`, `max`, `mean`, `zero`, `one`. `limit` caps consecutive fills for `forward`/`backward`.
+
+```php
+$f = new Series('f', [1.0, NAN, 3.0]);
+$f->dropNans()->toArray();   // [1.0, 3.0]
+$f->fillNan(0.0)->toArray(); // [1.0, 0.0, 3.0]
+
+$s = new Series('x', [1, null, null, 4]);
+$s->fillNull(0)->toArray();                      // [1, 0, 0, 4]
+$s->fillNull(strategy: 'forward')->toArray();    // [1, 1, 1, 4]
+$s->fillNull(strategy: 'backward', limit: 1)->toArray(); // [1, null, 4, 4]
+```
+
+### Binning
+
+```{php:method} cut(array $breaks, ?array $labels = null, bool $leftClosed = true, bool $includeBreaks = false): Series
+```
+
+Bin continuous values into discrete categories delimited by `breaks`.
+
+```{php:method} qcut(array $quantiles, ?array $labels = null, bool $leftClosed = true, bool $allowDuplicates = false, bool $includeBreaks = false): Series
+```
+
+Bin continuous values into categories based on their quantiles.
+
+```php
+$s = new Series('x', [1, 3, 5, 7, 9]);
+$s->cut([4.0, 6.0])->toArray();                          // ['[-inf, 4)', '[-inf, 4)', '[4, 6)', '[6, inf)', '[6, inf)']
+$s->cut([4.0, 6.0], labels: ['low', 'mid', 'high'])->toArray(); // ['low', 'low', 'mid', 'high', 'high']
+(new Series('x', [1, 2, 3, 4]))->qcut([0.5], labels: ['low', 'high'])->toArray(); // ['low', 'low', 'high', 'high']
+```
+
+### Interpolation
+
+```{php:method} interpolate(string $method = "linear"): Series
+```
+
+Interpolate intermediate values. `method`: `linear` (default) or `nearest`.
+
+```{php:method} interpolateBy(Series $by): Series
+```
+
+Interpolate using x-coordinates from another Series.
+
+```php
+$s = new Series('x', [1.0, null, 3.0, null, 5.0]);
+$s->interpolate()->toArray(); // [1.0, 2.0, 3.0, 4.0, 5.0]
+```
+
+### Reshape / explode / run-length
+
+```{php:method} reshape(array $dimensions): Series
+```
+
+Reshape to a flat Series (single dimension, `-1` infers) or an Array Series (multiple dimensions).
+
+```{php:method} explode(bool $emptyAsNull = false, bool $keepNulls = true): Series
+```
+
+Explode a list Series into a flat Series.
+
+```{php:method} repeatBy(Series $by): Series
+```
+
+Repeat elements as specified by an integer Series. Returns a List Series.
+
+```{php:method} rle(): Series
+```
+
+Run-length encode: returns a struct Series with `len`/`run` fields.
+
+```{php:method} rleId(): Series
+```
+
+Get a distinct integer ID for each run of identical values.
+
+```php
+$s = new Series('x', [1, 2, 3, 4, 5, 6]);
+$s->reshape([-1])->toArray();      // [1, 2, 3, 4, 5, 6]
+$s->reshape([2, 3])->len();        // 2 (Array Series)
+(new Series('x', [1, 2, 3]))->implode()->explode()->toArray(); // [1, 2, 3]
+(new Series('x', [1, 2, 3]))->repeatBy(new Series('b', [2, 0, 1]))->explode()->toArray(); // [1, 1, 3]
+(new Series('x', [1, 1, 2, 2, 2, 3]))->rleId()->toArray(); // [0, 0, 1, 1, 1, 2]
+(new Series('x', [1, 1, 2, 2, 2, 3]))->rle()->len();       // 3
+```
+
+### Sampling
+
+```{php:method} sample(?int $n = null, ?float $fraction = null, bool $withReplacement = false, bool $shuffle = false, ?int $seed = null): Series
+```
+
+Randomly sample by count (`n`) or `fraction` (which overrides `n`). `seed` makes the result reproducible.
+
+```{php:method} shuffle(?int $seed = null): Series
+```
+
+Shuffle the contents of the Series.
+
+```php
+$s = new Series('x', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+$s->sample(n: 4, seed: 42)->len();        // 4
+$s->sample(fraction: 0.5, seed: 1)->len(); // 5
+$s->shuffle(42)->len();                   // 10
+```
+
+### Memory and dtype
+
+```{php:method} shrinkDtype(): Series
+```
+
+Shrink numeric Series to the minimal required datatype.
+
+```{php:method} shrinkToFit(): void
+```
+
+Shrink Series memory usage (in place).
+
+```php
+(new Series('x', [1, 2, 300]))->shrinkDtype()->dtype; // i32
+```
+
+### SQL and dummies
+
+```{php:method} sql(string $query, string $tableName = "self"): DataFrame
+```
+
+Execute a SQL query against the Series (registered as a single-column table named `self` by default). Returns a `DataFrame`.
+
+```{php:method} toDummies(?string $separator = null, bool $dropFirst = false, bool $dropNulls = false): DataFrame
+```
+
+Get dummy/indicator variables. Returns a `DataFrame`.
+
+```php
+$s = new Series('x', [3, 1, 4, 1, 5]);
+$df = $s->sql('SELECT x, x * 10 AS x10 FROM self WHERE x > 1 ORDER BY x');
+$df->columns; // ['x', 'x10']
+
+(new Series('c', ['a', 'b', 'a']))->toDummies()->columns; // ['c_a', 'c_b']
+```
+
 ## Fill Null Methods
 
 ### fillNullForward

@@ -1,6 +1,6 @@
 <?php
 
-// Stubs for polars-php
+// Stubs for polars
 
 namespace Polars {
     enum ClosedInterval {
@@ -342,7 +342,7 @@ namespace Polars {
          * @param bool|null $coalesce
          * @return \Polars\DataFrame
          */
-        public function join(\Polars\DataFrame $other, array $on, string $how = "inner", ?array $leftOn = null, ?array $rightOn = null, ?string $suffix = null, ?string $validate = null, ?bool $coalesce = null): \Polars\DataFrame {}
+        public function join(\Polars\DataFrame $other, array $on, string $how = 'inner', ?array $leftOn = null, ?array $rightOn = null, ?string $suffix = null, ?string $validate = null, ?bool $coalesce = null): \Polars\DataFrame {}
 
         /**
          * Perform an asof join with another DataFrame
@@ -549,7 +549,7 @@ namespace Polars {
          * @param string $separator
          * @return \Polars\DataFrame
          */
-        public static function readCsv(string $path, bool $hasHeader = true, string $separator = ","): \Polars\DataFrame {}
+        public static function readCsv(string $path, bool $hasHeader = true, string $separator = ','): \Polars\DataFrame {}
 
         /**
          * Read a DataFrame from a JSON file
@@ -775,7 +775,7 @@ namespace Polars {
          * @param bool $dropFirst
          * @return \Polars\DataFrame
          */
-        public function toDummies(?array $columns = null, string $separator = "_", bool $dropFirst = false): \Polars\DataFrame {}
+        public function toDummies(?array $columns = null, string $separator = '_', bool $dropFirst = false): \Polars\DataFrame {}
 
         /**
          * Convert a single-column DataFrame to a Series
@@ -804,7 +804,7 @@ namespace Polars {
          * @param array|null $columnNames
          * @return \Polars\DataFrame
          */
-        public function transpose(bool $includeHeader = false, string $headerName = "column", ?array $columnNames = null): \Polars\DataFrame {}
+        public function transpose(bool $includeHeader = false, string $headerName = 'column', ?array $columnNames = null): \Polars\DataFrame {}
 
         /**
          * Get unique rows
@@ -814,7 +814,7 @@ namespace Polars {
          * @param string $keep
          * @return \Polars\DataFrame
          */
-        public function unique(?array $subset = null, string $keep = "first"): \Polars\DataFrame {}
+        public function unique(?array $subset = null, string $keep = 'first'): \Polars\DataFrame {}
 
         /**
          * Unnest struct columns into separate columns
@@ -888,7 +888,7 @@ namespace Polars {
          * @param int $offset
          * @return \Polars\DataFrame
          */
-        public function withRowCount(string $name = "row_nr", int $offset = 0): \Polars\DataFrame {}
+        public function withRowCount(string $name = 'row_nr', int $offset = 0): \Polars\DataFrame {}
 
         /**
          * Add a row index column
@@ -897,7 +897,7 @@ namespace Polars {
          * @param int $offset
          * @return \Polars\DataFrame
          */
-        public function withRowIndex(string $name = "index", int $offset = 0): \Polars\DataFrame {}
+        public function withRowIndex(string $name = 'index', int $offset = 0): \Polars\DataFrame {}
 
         /**
          * Write to CSV file
@@ -907,7 +907,7 @@ namespace Polars {
          * @param string $separator
          * @return void
          */
-        public function writeCsv(string $path, bool $includeHeader, string $separator = ","): void {}
+        public function writeCsv(string $path, bool $includeHeader = true, string $separator = ','): void {}
 
         /**
          * Write DataFrame to a JSON file
@@ -1480,7 +1480,7 @@ namespace Polars {
          * @param string $how
          * @return \Polars\LazyFrame
          */
-        public function join(\Polars\LazyFrame $other, array $on, string $how = "inner"): \Polars\LazyFrame {}
+        public function join(\Polars\LazyFrame $other, array $on, string $how = 'inner'): \Polars\LazyFrame {}
 
         /**
          * Get the last row
@@ -1547,7 +1547,7 @@ namespace Polars {
          * @param \Polars\QuantileMethod $interpolation
          * @return \Polars\LazyFrame
          */
-        public function quantile(float $quantile, \Polars\QuantileMethod $interpolation = PolarsQuantileMethod :: Nearest): \Polars\LazyFrame {}
+        public function quantile(float $quantile, \Polars\QuantileMethod $interpolation = \Polars\QuantileMethod::Nearest): \Polars\LazyFrame {}
 
         /**
          * Rename columns
@@ -1577,7 +1577,7 @@ namespace Polars {
          * @param string $separator
          * @return \Polars\LazyFrame
          */
-        public static function scanCsv(string $path, bool $hasHeader = true, string $separator = ","): \Polars\LazyFrame {}
+        public static function scanCsv(string $path, bool $hasHeader = true, string $separator = ','): \Polars\LazyFrame {}
 
         /**
          * Scan a NDJSON file into a LazyFrame
@@ -1622,7 +1622,7 @@ namespace Polars {
          * @param string $separator
          * @return \Polars\DataFrame
          */
-        public function sinkCsv(string $path, bool $includeHeader = true, string $separator = ","): \Polars\DataFrame {}
+        public function sinkCsv(string $path, bool $includeHeader = true, string $separator = ','): \Polars\DataFrame {}
 
         /**
          * Sink the LazyFrame to a NDJSON file and return the result as a DataFrame
@@ -1698,7 +1698,7 @@ namespace Polars {
          * @param string $keep
          * @return \Polars\LazyFrame
          */
-        public function unique(?array $subset = null, string $keep = "first"): \Polars\LazyFrame {}
+        public function unique(?array $subset = null, string $keep = 'first'): \Polars\LazyFrame {}
 
         /**
          * Aggregate the columns to their variance
@@ -1735,19 +1735,11 @@ namespace Polars {
          * @param int $offset
          * @return \Polars\LazyFrame
          */
-        public function withRowIndex(string $name = "index", int $offset = 0): \Polars\LazyFrame {}
+        public function withRowIndex(string $name = 'index', int $offset = 0): \Polars\LazyFrame {}
     }
 
     class LazyGroupBy {
         public function __construct() {}
-
-        /**
-         * Aggregate all values of each group into lists
-         * @return \Polars\LazyFrame
-         *
-         * @return \Polars\LazyFrame
-         */
-        public function all(): \Polars\LazyFrame {}
 
         /**
          * Aggregate using expressions
@@ -1758,6 +1750,14 @@ namespace Polars {
          * @return \Polars\LazyFrame
          */
         public function agg(array $expressions): \Polars\LazyFrame {}
+
+        /**
+         * Aggregate all values of each group into lists
+         * @return \Polars\LazyFrame
+         *
+         * @return \Polars\LazyFrame
+         */
+        public function all(): \Polars\LazyFrame {}
 
         /**
          * Count rows per group
@@ -1875,7 +1875,7 @@ namespace Polars {
          * @param \Polars\QuantileMethod $interpolation
          * @return \Polars\LazyFrame
          */
-        public function quantile(mixed $quantile, \Polars\QuantileMethod $interpolation = PolarsQuantileMethod :: Nearest): \Polars\LazyFrame {}
+        public function quantile(mixed $quantile, \Polars\QuantileMethod $interpolation = \Polars\QuantileMethod::Nearest): \Polars\LazyFrame {}
 
         /**
          * Sum per group
@@ -1932,7 +1932,7 @@ namespace Polars {
          * @param string $name
          * @param array $values
          */
-        public function __construct(string $name = "", array $values) {}
+        public function __construct(string $name = '', array $values) {}
 
         /**
          * Display the Series
@@ -1964,6 +1964,14 @@ namespace Polars {
         public function any(): bool {}
 
         /**
+         * Append another Series to this one (in place)
+         *
+         * @param \Polars\Series $other
+         * @return void
+         */
+        public function append(\Polars\Series $other): void {}
+
+        /**
          * Get the index of the maximum value
          *
          * @return mixed
@@ -1978,6 +1986,33 @@ namespace Polars {
         public function argMin(): mixed {}
 
         /**
+         * Get the index values that would sort this Series
+         *
+         * @param bool $descending
+         * @param bool $nullsLast
+         * @return \Polars\Series
+         */
+        public function argSort(bool $descending = false, bool $nullsLast = false): \Polars\Series {}
+
+        /**
+         * Return the k smallest elements
+         *
+         * @param int $k
+         * @return \Polars\Series
+         */
+        public function bottomK(int $k = 5): \Polars\Series {}
+
+        /**
+         * Return the k smallest elements of this Series, ordered by the given Series
+         *
+         * @param array $by
+         * @param int $k
+         * @param bool $reverse
+         * @return \Polars\Series
+         */
+        public function bottomKBy(array $by, int $k = 5, bool $reverse = false): \Polars\Series {}
+
+        /**
          * Cast Series to a different data type
          * @param string $dtype One of: 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float32', 'float64', 'bool', 'string'
          *
@@ -1985,6 +2020,30 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function cast(string $dtype): \Polars\Series {}
+
+        /**
+         * Round up to the nearest integer value
+         *
+         * @return \Polars\Series
+         */
+        public function ceil(): \Polars\Series {}
+
+        /**
+         * Clear the Series in place, keeping at most the first n elements (retains the dtype)
+         *
+         * @param int $n
+         * @return void
+         */
+        public function clear(int $n = 0): void {}
+
+        /**
+         * Set values outside the given boundaries to the boundary value
+         *
+         * @param mixed $lowerBound
+         * @param mixed $upperBound
+         * @return \Polars\Series
+         */
+        public function clip(mixed $lowerBound = null, mixed $upperBound = null): \Polars\Series {}
 
         /**
          * Create a copy of the Series
@@ -2008,6 +2067,24 @@ namespace Polars {
         public function countNonNull(): int {}
 
         /**
+         * Bin continuous values into discrete categories delimited by breakpoints
+         *
+         * @param array $breaks
+         * @param array|null $labels
+         * @param bool $leftClosed
+         * @param bool $includeBreaks
+         * @return \Polars\Series
+         */
+        public function cut(array $breaks, ?array $labels = null, bool $leftClosed = true, bool $includeBreaks = false): \Polars\Series {}
+
+        /**
+         * Drop all floating point NaN values
+         *
+         * @return \Polars\Series
+         */
+        public function dropNans(): \Polars\Series {}
+
+        /**
          * Remove null values
          *
          * @return \Polars\Series
@@ -2022,6 +2099,53 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function eq(mixed $other): \Polars\Series {}
+
+        /**
+         * Explode a list Series into a flat Series
+         *
+         * @param bool $emptyAsNull
+         * @param bool $keepNulls
+         * @return \Polars\Series
+         */
+        public function explode(bool $emptyAsNull = false, bool $keepNulls = true): \Polars\Series {}
+
+        /**
+         * Extend this Series with the values of another Series (in place)
+         *
+         * @param \Polars\Series $other
+         * @return void
+         */
+        public function extend(\Polars\Series $other): void {}
+
+        /**
+         * Extend the Series in place with n copies of a constant value
+         *
+         * @param mixed $value
+         * @param int $n
+         * @return void
+         */
+        public function extendConstant(mixed $value, int $n): void {}
+
+        /**
+         * Fill floating point NaN values with a fill value
+         *
+         * @param mixed $value
+         * @return \Polars\Series
+         */
+        public function fillNan(mixed $value): \Polars\Series {}
+
+        /**
+         * Fill null values using the specified value or strategy
+         * @param mixed $value Fill value (takes precedence over $strategy when not null)
+         * @param string|null $strategy One of: forward, backward, min, max, mean, zero, one
+         * @param int|null $limit Maximum number of consecutive nulls to fill (forward/backward)
+         *
+         * @param mixed $value
+         * @param string|null $strategy
+         * @param int|null $limit
+         * @return \Polars\Series
+         */
+        public function fillNull(mixed $value = null, ?string $strategy = null, ?int $limit = null): \Polars\Series {}
 
         /**
          * Fill null values using backward strategy
@@ -2052,11 +2176,44 @@ namespace Polars {
         public function fillNullZero(): \Polars\Series {}
 
         /**
+         * Filter elements by a boolean mask
+         *
+         * @param \Polars\Series $predicate
+         * @return \Polars\Series
+         */
+        public function filter(\Polars\Series $predicate): \Polars\Series {}
+
+        /**
          * Get the first element
          *
          * @return mixed
          */
         public function first(): mixed {}
+
+        /**
+         * Round down to the nearest integer value
+         *
+         * @return \Polars\Series
+         */
+        public function floor(): \Polars\Series {}
+
+        /**
+         * Take values by index
+         *
+         * @param array $indices
+         * @param bool $nullOnOob
+         * @return \Polars\Series
+         */
+        public function gather(array $indices, bool $nullOnOob = false): \Polars\Series {}
+
+        /**
+         * Take every nth value in the Series, starting at offset
+         *
+         * @param int $n
+         * @param int $offset
+         * @return \Polars\Series
+         */
+        public function gatherEvery(int $n, int $offset = 0): \Polars\Series {}
 
         /**
          * Element-wise greater than or equal comparison
@@ -2097,6 +2254,22 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function implode(): \Polars\Series {}
+
+        /**
+         * Interpolate intermediate values
+         *
+         * @param string $method
+         * @return \Polars\Series
+         */
+        public function interpolate(string $method = 'linear'): \Polars\Series {}
+
+        /**
+         * Interpolate intermediate values with x-coordinates based on another Series
+         *
+         * @param \Polars\Series $by
+         * @return \Polars\Series
+         */
+        public function interpolateBy(\Polars\Series $by): \Polars\Series {}
 
         /**
          * Check if Series is empty
@@ -2162,6 +2335,14 @@ namespace Polars {
          * @return int
          */
         public function len(): int {}
+
+        /**
+         * Get the first n elements (alias of head)
+         *
+         * @param int $n
+         * @return \Polars\Series
+         */
+        public function limit(int $n = 10): \Polars\Series {}
 
         /**
          * Element-wise less than comparison
@@ -2254,6 +2435,15 @@ namespace Polars {
         public function ne(mixed $other): \Polars\Series {}
 
         /**
+         * Create a new Series of the given length filled with the value at the given index
+         *
+         * @param int $index
+         * @param int $length
+         * @return \Polars\Series
+         */
+        public function newFromIndex(int $index, int $length): \Polars\Series {}
+
+        /**
          * Count null values
          *
          * @return int
@@ -2303,6 +2493,18 @@ namespace Polars {
         public function product(): mixed {}
 
         /**
+         * Bin continuous values into discrete categories based on their quantiles
+         *
+         * @param array $quantiles
+         * @param array|null $labels
+         * @param bool $leftClosed
+         * @param bool $allowDuplicates
+         * @param bool $includeBreaks
+         * @return \Polars\Series
+         */
+        public function qcut(array $quantiles, ?array $labels = null, bool $leftClosed = true, bool $allowDuplicates = false, bool $includeBreaks = false): \Polars\Series {}
+
+        /**
          * Get the quantile value
          * @param string $method One of: nearest, lower, higher, midpoint, linear, equiprobable
          *
@@ -2310,7 +2512,15 @@ namespace Polars {
          * @param string $method
          * @return mixed
          */
-        public function quantile(float $quantile, string $method = "linear"): mixed {}
+        public function quantile(float $quantile, string $method = 'linear'): mixed {}
+
+        /**
+         * Create a single chunk of memory for this Series
+         *
+         * @param bool $inPlace
+         * @return \Polars\Series|null
+         */
+        public function rechunk(bool $inPlace = false): ?\Polars\Series {}
 
         /**
          * Rename the Series
@@ -2321,11 +2531,124 @@ namespace Polars {
         public function rename(string $name): \Polars\Series {}
 
         /**
+         * Repeat the elements in this Series as specified by the given integer Series
+         *
+         * @param \Polars\Series $by
+         * @return \Polars\Series
+         */
+        public function repeatBy(\Polars\Series $by): \Polars\Series {}
+
+        /**
+         * Reshape this Series to a flat Series or an Array Series (-1 infers the dimension)
+         *
+         * @param array $dimensions
+         * @return \Polars\Series
+         */
+        public function reshape(array $dimensions): \Polars\Series {}
+
+        /**
          * Reverse the Series
          *
          * @return \Polars\Series
          */
         public function reverse(): \Polars\Series {}
+
+        /**
+         * Compress the Series data using run-length encoding (returns a struct Series with len/run fields)
+         *
+         * @return \Polars\Series
+         */
+        public function rle(): \Polars\Series {}
+
+        /**
+         * Get a distinct integer ID for each run of identical values
+         *
+         * @return \Polars\Series
+         */
+        public function rleId(): \Polars\Series {}
+
+        /**
+         * Round floating point data by the given number of decimals
+         *
+         * @param int $decimals
+         * @param string $mode
+         * @return \Polars\Series
+         */
+        public function round(int $decimals = 0, string $mode = 'halfToEven'): \Polars\Series {}
+
+        /**
+         * Round to the given number of significant figures
+         *
+         * @param int $digits
+         * @return \Polars\Series
+         */
+        public function roundSigFigs(int $digits): \Polars\Series {}
+
+        /**
+         * Randomly sample by count or fraction
+         * @param int|null $n Number of elements to sample (ignored if $fraction is set)
+         * @param float|null $fraction Fraction of elements to sample (0.0 to 1.0), overrides $n
+         * @param bool $withReplacement Allow sampling with replacement
+         * @param bool $shuffle Shuffle the sampled elements
+         * @param int|null $seed Random seed for reproducibility
+         *
+         * @param int|null $n
+         * @param float|null $fraction
+         * @param bool $withReplacement
+         * @param bool $shuffle
+         * @param int|null $seed
+         * @return \Polars\Series
+         */
+        public function sample(?int $n = null, ?float $fraction = null, bool $withReplacement = false, bool $shuffle = false, ?int $seed = null): \Polars\Series {}
+
+        /**
+         * Set values at the given index locations (in place)
+         *
+         * @param array $indices
+         * @param \Polars\Series $values
+         * @return void
+         */
+        public function scatter(array $indices, \Polars\Series $values): void {}
+
+        /**
+         * Set values where the boolean mask is true (in place)
+         *
+         * @param \Polars\Series $mask
+         * @param mixed $value
+         * @return void
+         */
+        public function set(\Polars\Series $mask, mixed $value): void {}
+
+        /**
+         * Shift values by the given number of indices (shifted-in values are null unless fillValue is given)
+         *
+         * @param int $n
+         * @param mixed $fillValue
+         * @return \Polars\Series
+         */
+        public function shift(int $n = 1, mixed $fillValue = null): \Polars\Series {}
+
+        /**
+         * Shrink numeric Series to the minimal required datatype
+         *
+         * @return \Polars\Series
+         */
+        public function shrinkDtype(): \Polars\Series {}
+
+        /**
+         * Shrink Series memory usage (in place)
+         *
+         * @return void
+         */
+        public function shrinkToFit(): void {}
+
+        /**
+         * Shuffle the contents of this Series
+         *
+         * @param int|null $seed
+         * @return \Polars\Series
+         */
+        public function shuffle(?int $seed = null): \Polars\Series {}
 
         /**
          * Extract a slice of the Series
@@ -2344,6 +2667,15 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function sort(bool $descending = false, bool $nullsLast = true): \Polars\Series {}
+
+        /**
+         * Execute a SQL query against the Series (registered as a single-column table)
+         *
+         * @param string $query
+         * @param string $tableName
+         * @return \Polars\DataFrame
+         */
+        public function sql(string $query, string $tableName = 'self'): \Polars\DataFrame {}
 
         /**
          * Get the standard deviation
@@ -2376,6 +2708,42 @@ namespace Polars {
         public function toArray(): array {}
 
         /**
+         * Get dummy/indicator variables (returns a DataFrame)
+         *
+         * @param string|null $separator
+         * @param bool $dropFirst
+         * @param bool $dropNulls
+         * @return \Polars\DataFrame
+         */
+        public function toDummies(?string $separator = null, bool $dropFirst = false, bool $dropNulls = false): \Polars\DataFrame {}
+
+        /**
+         * Return the k largest elements
+         *
+         * @param int $k
+         * @return \Polars\Series
+         */
+        public function topK(int $k = 5): \Polars\Series {}
+
+        /**
+         * Return the k largest elements of this Series, ordered by the given Series
+         *
+         * @param array $by
+         * @param int $k
+         * @param bool $reverse
+         * @return \Polars\Series
+         */
+        public function topKBy(array $by, int $k = 5, bool $reverse = false): \Polars\Series {}
+
+        /**
+         * Truncate numeric data toward zero to the given number of decimal places
+         *
+         * @param int $decimals
+         * @return \Polars\Series
+         */
+        public function truncate(int $decimals = 0): \Polars\Series {}
+
+        /**
          * Get unique values
          *
          * @return \Polars\Series
@@ -2389,5 +2757,15 @@ namespace Polars {
          * @return float
          */
         public function variance(int $ddof = 1): float {}
+
+        /**
+         * Take values from self or other based on the given boolean mask
+         * (where the mask is true the value from this Series is kept, otherwise from $other)
+         *
+         * @param \Polars\Series $mask
+         * @param \Polars\Series $other
+         * @return \Polars\Series
+         */
+        public function zipWith(\Polars\Series $mask, \Polars\Series $other): \Polars\Series {}
     }
 }

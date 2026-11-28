@@ -554,4 +554,403 @@ class SeriesTest extends TestCase
         $this->assertInstanceOf(Series::class, $seriesArr[0]);
         $this->assertInstanceOf(Series::class, $seriesArr[1]);
     }
+
+    // ==================== Modify/Select (in-place) Tests ====================
+
+    public function testAppend(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $s->append(new Series('y', [4, 5]));
+        $this->assertEquals([1, 2, 3, 4, 5], $s->toArray());
+    }
+
+    public function testExtend(): void
+    {
+        $s = new Series('x', [1, 2]);
+        $s->extend(new Series('y', [3, 4, 5]));
+        $this->assertEquals([1, 2, 3, 4, 5], $s->toArray());
+    }
+
+    public function testClear(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $s->clear();
+        $this->assertEquals(0, $s->len());
+
+        $s2 = new Series('x', [1, 2, 3, 4, 5]);
+        $s2->clear(2);
+        $this->assertEquals([1, 2], $s2->toArray());
+    }
+
+    public function testExtendConstant(): void
+    {
+        $s = new Series('x', [1, 2]);
+        $s->extendConstant(9, 3);
+        $this->assertEquals([1, 2, 9, 9, 9], $s->toArray());
+    }
+
+    public function testSet(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4]);
+        $s->set(new Series('m', [true, false, true, false]), 0);
+        $this->assertEquals([0, 2, 0, 4], $s->toArray());
+    }
+
+    public function testScatter(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4]);
+        $s->scatter([0, 2], new Series('v', [100, 300]));
+        $this->assertEquals([100, 2, 300, 4], $s->toArray());
+    }
+
+    public function testScatterLengthMismatch(): void
+    {
+        $this->expectException(Exception::class);
+        $s = new Series('x', [1, 2, 3]);
+        $s->scatter([0, 1], new Series('v', [100]));
+    }
+
+    public function testScatterOutOfBounds(): void
+    {
+        $this->expectException(Exception::class);
+        $s = new Series('x', [1, 2, 3]);
+        $s->scatter([5], new Series('v', [100]));
+    }
+
+    // ==================== Modify/Select Tests ====================
+
+    public function testArgSort(): void
+    {
+        $s = new Series('x', [3, 1, 4, 1, 5]);
+        $this->assertEquals([1, 3, 0, 2, 4], $s->argSort()->toArray());
+        $this->assertEquals([4, 2, 0, 1, 3], $s->argSort(descending: true)->toArray());
+    }
+
+    public function testTopK(): void
+    {
+        $s = new Series('x', [3, 1, 4, 1, 5, 9, 2, 6]);
+        $this->assertEquals([9, 6, 5], $s->topK(3)->toArray());
+    }
+
+    public function testBottomK(): void
+    {
+        $s = new Series('x', [3, 1, 4, 1, 5, 9, 2, 6]);
+        $this->assertEquals([1, 1], $s->bottomK(2)->toArray());
+    }
+
+    public function testTopKBy(): void
+    {
+        $s = new Series('x', [3, 1, 4, 1, 5, 9, 2, 6]);
+        $by = new Series('b', [1, 2, 3, 4, 5, 6, 7, 8]);
+        // largest x among rows with the 3 largest 'b' values (b = 6, 7, 8 -> x = 9, 2, 6)
+        $result = $s->topKBy([$by], 3);
+        $this->assertEqualsCanonicalizing([9, 2, 6], $result->toArray());
+    }
+
+    public function testBottomKBy(): void
+    {
+        $s = new Series('x', [3, 1, 4, 1, 5, 9, 2, 6]);
+        $by = new Series('b', [1, 2, 3, 4, 5, 6, 7, 8]);
+        // smallest x among rows with the 2 smallest 'b' values (b = 1, 2 -> x = 3, 1)
+        $result = $s->bottomKBy([$by], 2);
+        $this->assertEqualsCanonicalizing([3, 1], $result->toArray());
+    }
+
+    public function testCeil(): void
+    {
+        $s = new Series('x', [1.5, 2.1, -1.5]);
+        $this->assertEquals([2.0, 3.0, -1.0], $s->ceil()->toArray());
+    }
+
+    public function testFloor(): void
+    {
+        $s = new Series('x', [1.5, 2.9, -1.5]);
+        $this->assertEquals([1.0, 2.0, -2.0], $s->floor()->toArray());
+    }
+
+    public function testRound(): void
+    {
+        $s = new Series('x', [1.44, 1.46, 2.5]);
+        $this->assertEqualsWithDelta([1.4, 1.5, 2.5], $s->round(1)->toArray(), 1e-9);
+        // halfToEven: 2.5 -> 2, 3.5 -> 4
+        $s2 = new Series('x', [2.5, 3.5]);
+        $this->assertEqualsWithDelta([2.0, 4.0], $s2->round(0)->toArray(), 1e-9);
+        // halfAwayFromZero: 1.5 -> 2, -1.5 -> -2
+        $s3 = new Series('x', [1.5, -1.5]);
+        $this->assertEqualsWithDelta([2.0, -2.0], $s3->round(0, 'halfAwayFromZero')->toArray(), 1e-9);
+    }
+
+    public function testRoundInvalidMode(): void
+    {
+        $this->expectException(Exception::class);
+        (new Series('x', [1.5]))->round(0, 'bogus');
+    }
+
+    public function testRoundSigFigs(): void
+    {
+        $s = new Series('x', [1234.0, 0.001234]);
+        $result = $s->roundSigFigs(2)->toArray();
+        $this->assertEqualsWithDelta(1200.0, $result[0], 1e-9);
+        $this->assertEqualsWithDelta(0.0012, $result[1], 1e-12);
+    }
+
+    public function testTruncate(): void
+    {
+        $s = new Series('x', [1.99, -1.99, 2.5]);
+        $this->assertEquals([1.0, -1.0, 2.0], $s->truncate(0)->toArray());
+        $this->assertEqualsWithDelta([1.9, -1.9, 2.5], $s->truncate(1)->toArray(), 1e-9);
+    }
+
+    public function testClip(): void
+    {
+        $s = new Series('x', [1, 5, 10]);
+        $this->assertEquals([2, 5, 8], $s->clip(2, 8)->toArray());
+        $this->assertEquals([2, 5, 10], $s->clip(lowerBound: 2)->toArray());
+        $this->assertEquals([1, 5, 8], $s->clip(upperBound: 8)->toArray());
+    }
+
+    public function testCut(): void
+    {
+        $s = new Series('x', [1, 3, 5, 7, 9]);
+        $this->assertEquals(
+            ['[-inf, 4)', '[-inf, 4)', '[4, 6)', '[6, inf)', '[6, inf)'],
+            $s->cut([4.0, 6.0])->toArray()
+        );
+        $labeled = $s->cut([4.0, 6.0], labels: ['low', 'mid', 'high']);
+        $this->assertEquals(['low', 'low', 'mid', 'high', 'high'], $labeled->toArray());
+    }
+
+    public function testQcut(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5, 6, 7, 8]);
+        $result = $s->qcut([0.5], labels: ['low', 'high'])->toArray();
+        $this->assertEquals(['low', 'low', 'low', 'low', 'high', 'high', 'high', 'high'], $result);
+    }
+
+    public function testDropNans(): void
+    {
+        $s = new Series('x', [1.0, NAN, 3.0, NAN, 5.0]);
+        $this->assertEquals([1.0, 3.0, 5.0], $s->dropNans()->toArray());
+    }
+
+    public function testFillNan(): void
+    {
+        $s = new Series('x', [1.0, NAN, 3.0]);
+        $this->assertEquals([1.0, 0.0, 3.0], $s->fillNan(0.0)->toArray());
+    }
+
+    public function testFillNullWithValue(): void
+    {
+        $s = new Series('x', [1, null, 3, null]);
+        $this->assertEquals([1, 0, 3, 0], $s->fillNull(0)->toArray());
+    }
+
+    public function testFillNullWithStrategy(): void
+    {
+        $s = new Series('x', [1, null, null, 4]);
+        $this->assertEquals([1, 1, 1, 4], $s->fillNull(strategy: 'forward')->toArray());
+        $this->assertEquals([1, 4, 4, 4], $s->fillNull(strategy: 'backward')->toArray());
+        $this->assertEquals([1, null, 4, 4], $s->fillNull(strategy: 'backward', limit: 1)->toArray());
+        $this->assertEquals([1, 2, 2, 4], $s->fillNull(strategy: 'mean')->toArray());
+    }
+
+    public function testFillNullRequiresValueOrStrategy(): void
+    {
+        $this->expectException(Exception::class);
+        (new Series('x', [1, null]))->fillNull();
+    }
+
+    public function testFilter(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $mask = new Series('m', [true, false, true, false, true]);
+        $this->assertEquals([1, 3, 5], $s->filter($mask)->toArray());
+    }
+
+    public function testGather(): void
+    {
+        $s = new Series('x', [10, 20, 30, 40]);
+        $this->assertEquals([30, 10, 40], $s->gather([2, 0, 3])->toArray());
+    }
+
+    public function testGatherNullOnOob(): void
+    {
+        $s = new Series('x', [10, 20, 30]);
+        $this->assertEquals([10, null, 30], $s->gather([0, 99, 2], nullOnOob: true)->toArray());
+    }
+
+    public function testGatherOutOfBoundsThrows(): void
+    {
+        $this->expectException(Exception::class);
+        (new Series('x', [10, 20, 30]))->gather([5]);
+    }
+
+    public function testGatherEvery(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5, 6, 7]);
+        $this->assertEquals([1, 3, 5, 7], $s->gatherEvery(2)->toArray());
+        $this->assertEquals([2, 4, 6], $s->gatherEvery(2, 1)->toArray());
+    }
+
+    public function testInterpolate(): void
+    {
+        $s = new Series('x', [1.0, null, 3.0, null, 5.0]);
+        $this->assertEquals([1.0, 2.0, 3.0, 4.0, 5.0], $s->interpolate()->toArray());
+        $this->assertEquals([1.0, 3.0, 3.0, 5.0, 5.0], $s->interpolate('nearest')->toArray());
+    }
+
+    public function testInterpolateBy(): void
+    {
+        $s = new Series('x', [1.0, null, 3.0]);
+        $by = new Series('by', [0.0, 1.0, 2.0]);
+        $this->assertEquals([1.0, 2.0, 3.0], $s->interpolateBy($by)->toArray());
+    }
+
+    public function testLimit(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $this->assertEquals([1, 2, 3], $s->limit(3)->toArray());
+        $this->assertEquals([1, 2, 3, 4, 5], $s->limit()->toArray());
+    }
+
+    public function testNewFromIndex(): void
+    {
+        $s = new Series('x', [10, 20, 30]);
+        $this->assertEquals([20, 20, 20, 20], $s->newFromIndex(1, 4)->toArray());
+    }
+
+    public function testNewFromIndexOutOfBounds(): void
+    {
+        $this->expectException(Exception::class);
+        (new Series('x', [10, 20]))->newFromIndex(5, 2);
+    }
+
+    public function testRechunk(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $r = $s->rechunk();
+        $this->assertInstanceOf(Series::class, $r);
+        $this->assertEquals([1, 2, 3], $r->toArray());
+
+        $s2 = new Series('x', [4, 5, 6]);
+        $result = $s2->rechunk(inPlace: true);
+        $this->assertNull($result);
+        $this->assertEquals([4, 5, 6], $s2->toArray());
+    }
+
+    public function testRepeatBy(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $by = new Series('b', [2, 0, 1]);
+        $repeated = $s->repeatBy($by);
+        $this->assertEquals(3, $repeated->len());
+        $this->assertEquals([1, 1, 3], $repeated->explode()->toArray());
+    }
+
+    public function testReshape(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5, 6]);
+        $flat = $s->reshape([-1]);
+        $this->assertEquals([1, 2, 3, 4, 5, 6], $flat->toArray());
+
+        $arr = $s->reshape([2, 3]);
+        $this->assertEquals(2, $arr->len());
+        $this->assertStringContainsString('array', (string) $arr->dtype);
+    }
+
+    public function testRle(): void
+    {
+        $s = new Series('x', [1, 1, 2, 2, 2, 3]);
+        $rle = $s->rle();
+        $this->assertEquals(3, $rle->len());
+    }
+
+    public function testRleId(): void
+    {
+        $s = new Series('x', [1, 1, 2, 2, 2, 3]);
+        $this->assertEquals([0, 0, 1, 1, 1, 2], $s->rleId()->toArray());
+    }
+
+    public function testSample(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        $sampled = $s->sample(n: 4, seed: 42);
+        $this->assertEquals(4, $sampled->len());
+        // deterministic with the same seed
+        $this->assertEquals($sampled->toArray(), $s->sample(n: 4, seed: 42)->toArray());
+
+        $frac = $s->sample(fraction: 0.5, seed: 1);
+        $this->assertEquals(5, $frac->len());
+    }
+
+    public function testSampleRequiresNOrFraction(): void
+    {
+        $this->expectException(Exception::class);
+        (new Series('x', [1, 2, 3]))->sample();
+    }
+
+    public function testShuffle(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $shuffled = $s->shuffle(42);
+        $this->assertEquals(5, $shuffled->len());
+        $this->assertEqualsCanonicalizing([1, 2, 3, 4, 5], $shuffled->toArray());
+        $this->assertEquals($shuffled->toArray(), $s->shuffle(42)->toArray());
+    }
+
+    public function testShift(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4]);
+        $this->assertEquals([null, null, 1, 2], $s->shift(2)->toArray());
+        $this->assertEquals([2, 3, 4, null], $s->shift(-1)->toArray());
+        $this->assertEquals([0, 0, 1, 2], $s->shift(2, 0)->toArray());
+    }
+
+    public function testShrinkDtype(): void
+    {
+        $s = new Series('x', [1, 2, 300]);
+        $shrunk = $s->shrinkDtype();
+        $this->assertEquals('i32', (string) $shrunk->dtype);
+        $this->assertEquals([1, 2, 300], $shrunk->toArray());
+    }
+
+    public function testShrinkToFit(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $s->shrinkToFit();
+        $this->assertEquals([1, 2, 3], $s->toArray());
+    }
+
+    public function testSql(): void
+    {
+        $s = new Series('x', [3, 1, 4, 1, 5]);
+        $df = $s->sql('SELECT x, x * 10 AS x10 FROM self WHERE x > 1 ORDER BY x');
+        $this->assertInstanceOf(DataFrame::class, $df);
+        $this->assertEquals(['x', 'x10'], $df->columns);
+        $this->assertEquals(3, $df->height());
+    }
+
+    public function testToDummies(): void
+    {
+        $s = new Series('c', ['a', 'b', 'a']);
+        $df = $s->toDummies();
+        $this->assertInstanceOf(DataFrame::class, $df);
+        $this->assertEquals(['c_a', 'c_b'], $df->columns);
+        $this->assertEquals(3, $df->height());
+    }
+
+    public function testZipWith(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4]);
+        $mask = new Series('m', [true, false, true, false]);
+        $other = new Series('o', [10, 20, 30, 40]);
+        $this->assertEquals([1, 20, 3, 40], $s->zipWith($mask, $other)->toArray());
+    }
+
+    public function testExplode(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $list = $s->implode();
+        $this->assertEquals([1, 2, 3], $list->explode()->toArray());
+    }
 }
