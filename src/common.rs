@@ -93,21 +93,23 @@ pub fn any_value_to_zval(value: AnyValue) -> ExtResult<Zval> {
             Ok(zval)
         }
         AnyValue::String(s) => {
-            zval.set_string(s, false).map_err(|e| {
-                PolarsException::new(format!("Failed to set string: {}", e))
-            })?;
+            zval.set_string(s, false)
+                .map_err(|e| PolarsException::new(format!("Failed to set string: {}", e)))?;
             Ok(zval)
         }
         AnyValue::StringOwned(s) => {
-            zval.set_string(&s.to_string(), false).map_err(|e| {
-                PolarsException::new(format!("Failed to set string: {}", e))
-            })?;
+            zval.set_string(&s.to_string(), false)
+                .map_err(|e| PolarsException::new(format!("Failed to set string: {}", e)))?;
             Ok(zval)
         }
         _ => {
-            zval.set_string(&format!("{}", value), false).map_err(|e| {
-                PolarsException::new(format!("Failed to set string: {}", e))
-            })?;
+            if let Some(s) = value.get_str() {
+                zval.set_string(s, false)
+                    .map_err(|e| PolarsException::new(format!("Failed to set string: {}", e)))?;
+            } else {
+                zval.set_string(&format!("{}", value), false)
+                    .map_err(|e| PolarsException::new(format!("Failed to set string: {}", e)))?;
+            }
             Ok(zval)
         }
     }

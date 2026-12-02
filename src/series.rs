@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use crate::common::any_value_to_zval;
+use crate::data_frame::PhpDataFrame;
 use crate::data_type::PolarsDataType;
 use crate::exception::{ExtResult, PolarsException};
 use ext_php_rs::flags::DataType as PhpDataType;
@@ -10,10 +11,20 @@ use ext_php_rs::zend::ce;
 use std::collections::HashMap;
 
 use polars::prelude::{
-    ArgAgg, ChunkCompareEq, ChunkCompareIneq, DataType, FillNullStrategy, IntoSeries, NamedFrom,
-    QuantileMethod, Series, SortOptions,
+    AnyValue, ArgAgg, ChunkCompareEq, ChunkCompareIneq, Column, DataFrame, DataType, Dimension,
+    ExplodeOptions, FillNullStrategy, IDX_DTYPE, IdxCa, IdxSize, IntoLazy, IntoSeries, NamedFrom,
+    PlSmallStr, QuantileMethod, ReshapeDimension, Series, SortOptions,
 };
 use polars::series::IsSorted;
+use polars::sql::SQLContext;
+use polars_ops::chunked_array::{
+    repeat_by as repeat_by_op, top_k as top_k_op, top_k_by as top_k_by_op,
+};
+use polars_ops::series::{
+    InterpolationMethod, RoundMode, RoundSeries, ShrinkType, ToDummies, clip as clip_op,
+    clip_max as clip_max_op, clip_min as clip_min_op, cut as cut_op, interpolate as interpolate_op,
+    interpolate_by as interpolate_by_op, qcut as qcut_op, rle as rle_op, rle_id as rle_id_op,
+};
 
 /// Convert PHP array values to a Series
 fn zval_vec_to_series(name: &str, values: Vec<Zval>) -> ExtResult<Series> {
@@ -766,6 +777,740 @@ impl PhpSeries {
         Ok(Self { inner: casted })
     }
 
+    // ==================== Modify/Select (in-place) ====================
+
+    /// Append another Series to this one (in place)
+    pub fn append(&mut self, other: &PhpSeries) -> ExtResult<()> {
+        self.inner
+            .append(&other.inner)
+            .map(|_| ())
+            .map_err(|e| PolarsException::new(format!("append failed: {}", e)))
+    }
+
+    /// Extend this Series with the values of another Series (in place)
+    pub fn extend(&mut self, other: &PhpSeries) -> ExtResult<()> {
+        self.inner
+            .extend(&other.inner)
+            .map(|_| ())
+            .map_err(|e| PolarsException::new(format!("extend failed: {}", e)))
+    }
+
+    /// Clear the Series in place, keeping at most the first n elements (retains the dtype)
+    #[php(defaults(n = 0))]
+    pub fn clear(&mut self, n: i64) -> ExtResult<()> {
+        self.inner = if n <= 0 {
+            self.inner.clear()
+        } else {
+            self.inner.head(Some(n as usize))
+        };
+        Ok(())
+    }
+
+    /// Extend the Series in place with n copies of a constant value
+    pub fn extend_constant(&mut self, value: &Zval, n: i64) -> ExtResult<()> {
+        let av = zval_to_any_value(value)?;
+        let extended = self
+            .inner
+            .extend_constant(av, n.max(0) as usize)
+            .map_err(|e| PolarsException::new(format!("extendConstant failed: {}", e)))?;
+        self.inner = extended;
+        Ok(())
+    }
+
+    /// Set values where the boolean mask is true (in place)
+    pub fn set(&mut self, mask: &PhpSeries, value: &Zval) -> ExtResult<()> {
+        let mask_ca = mask.inner.bool().map_err(|e| {
+            PolarsException::new(format!("set() mask must be a boolean Series: {}", e))
+        })?;
+        let value_series = zval_to_typed_scalar_series(&self.inner, value)?;
+        self.inner = value_series
+            .zip_with(mask_ca, &self.inner)
+            .map_err(|e| PolarsException::new(format!("set failed: {}", e)))?;
+        Ok(())
+    }
+
+    /// Set values at the given index locations (in place)
+    pub fn scatter(&mut self, indices: &ZendHashTable, values: &PhpSeries) -> ExtResult<()> {
+        let idx = zval_array_to_vec_i64(indices)?;
+        let n = self.inner.len();
+        let values = values
+            .inner
+            .cast(self.inner.dtype())
+            .map_err(|e| PolarsException::new(format!("scatter values cast failed: {}", e)))?;
+        if values.len() != idx.len() {
+            return Err(PolarsException::new(format!(
+                "scatter requires indices and values of equal length, got {} and {}",
+                idx.len(),
+                values.len()
+            )));
+        }
+        let mut out: Vec<AnyValue<'static>> = Vec::with_capacity(n);
+        for i in 0..n {
+            out.push(
+                self.inner
+                    .get(i)
+                    .map(|av| av.into_static())
+                    .unwrap_or(AnyValue::Null),
+            );
+        }
+        for (k, pos) in idx.iter().enumerate() {
+            if *pos < 0 || *pos as usize >= n {
+                return Err(PolarsException::new(format!(
+                    "scatter index {} out of bounds for Series with {} elements",
+                    pos, n
+                )));
+            }
+            out[*pos as usize] = values
+                .get(k)
+                .map(|av| av.into_static())
+                .unwrap_or(AnyValue::Null);
+        }
+        self.inner = Series::from_any_values_and_dtype(
+            self.inner.name().clone(),
+            &out,
+            self.inner.dtype(),
+            true,
+        )
+        .map_err(|e| PolarsException::new(format!("scatter failed: {}", e)))?;
+        Ok(())
+    }
+
+    // ==================== Modify/Select (new Series) ====================
+
+    /// Get the index values that would sort this Series
+    #[php(name = "argSort", defaults(descending = false, nullsLast = false))]
+    pub fn arg_sort(&self, descending: bool, nullsLast: bool) -> ExtResult<Self> {
+        let options = SortOptions::default()
+            .with_order_descending(descending)
+            .with_nulls_last(nullsLast);
+        let idx = self.inner.arg_sort(options);
+        Ok(Self {
+            inner: idx.into_series(),
+        })
+    }
+
+    /// Return the k largest elements
+    #[php(defaults(k = 5))]
+    pub fn top_k(&self, k: i64) -> ExtResult<Self> {
+        if k < 0 {
+            return Err(PolarsException::new("topK k must be >= 0".to_string()));
+        }
+        let k_col = Column::from(Series::new(
+            PlSmallStr::from_static("k"),
+            vec![k as IdxSize],
+        ));
+        let cols = [Column::from(self.inner.clone()), k_col];
+        let out = top_k_op(&cols, false)
+            .map_err(|e| PolarsException::new(format!("topK failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Return the k smallest elements
+    #[php(defaults(k = 5))]
+    pub fn bottom_k(&self, k: i64) -> ExtResult<Self> {
+        if k < 0 {
+            return Err(PolarsException::new("bottomK k must be >= 0".to_string()));
+        }
+        let k_col = Column::from(Series::new(
+            PlSmallStr::from_static("k"),
+            vec![k as IdxSize],
+        ));
+        let cols = [Column::from(self.inner.clone()), k_col];
+        let out = top_k_op(&cols, true)
+            .map_err(|e| PolarsException::new(format!("bottomK failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Return the k largest elements of this Series, ordered by the given Series
+    #[php(name = "topKBy", defaults(k = 5, reverse = false))]
+    pub fn top_k_by(&self, by: &ZendHashTable, k: i64, reverse: bool) -> ExtResult<Self> {
+        if k < 0 {
+            return Err(PolarsException::new("topKBy k must be >= 0".to_string()));
+        }
+        let by_series = zval_array_to_series_list(by)?;
+        let k_col = Column::from(Series::new(
+            PlSmallStr::from_static("k"),
+            vec![k as IdxSize],
+        ));
+        let mut cols = vec![Column::from(self.inner.clone()), k_col];
+        cols.extend(by_series.iter().cloned().map(Column::from));
+        let descending = vec![reverse; by_series.len()];
+        let out = top_k_by_op(&cols, descending)
+            .map_err(|e| PolarsException::new(format!("topKBy failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Return the k smallest elements of this Series, ordered by the given Series
+    #[php(name = "bottomKBy", defaults(k = 5, reverse = false))]
+    pub fn bottom_k_by(&self, by: &ZendHashTable, k: i64, reverse: bool) -> ExtResult<Self> {
+        if k < 0 {
+            return Err(PolarsException::new("bottomKBy k must be >= 0".to_string()));
+        }
+        let by_series = zval_array_to_series_list(by)?;
+        let k_col = Column::from(Series::new(
+            PlSmallStr::from_static("k"),
+            vec![k as IdxSize],
+        ));
+        let mut cols = vec![Column::from(self.inner.clone()), k_col];
+        cols.extend(by_series.iter().cloned().map(Column::from));
+        let descending = vec![!reverse; by_series.len()];
+        let out = top_k_by_op(&cols, descending)
+            .map_err(|e| PolarsException::new(format!("bottomKBy failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Round up to the nearest integer value
+    pub fn ceil(&self) -> ExtResult<Self> {
+        let s = self
+            .inner
+            .ceil()
+            .map_err(|e| PolarsException::new(format!("ceil failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Round down to the nearest integer value
+    pub fn floor(&self) -> ExtResult<Self> {
+        let s = self
+            .inner
+            .floor()
+            .map_err(|e| PolarsException::new(format!("floor failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Round floating point data by the given number of decimals
+    #[php(defaults(decimals = 0, mode = "halfToEven".to_string()))]
+    pub fn round(&self, decimals: i64, mode: String) -> ExtResult<Self> {
+        let round_mode = match mode.as_str() {
+            "halfToEven" | "half_to_even" => RoundMode::HalfToEven,
+            "halfAwayFromZero" | "half_away_from_zero" => RoundMode::HalfAwayFromZero,
+            "toZero" | "to_zero" => RoundMode::ToZero,
+            _ => {
+                return Err(PolarsException::new(format!(
+                    "Unknown round mode: '{}'. Use: halfToEven, halfAwayFromZero, toZero",
+                    mode
+                )));
+            }
+        };
+        let s = self
+            .inner
+            .round(decimals.max(0) as u32, round_mode)
+            .map_err(|e| PolarsException::new(format!("round failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Round to the given number of significant figures
+    #[php(name = "roundSigFigs")]
+    pub fn round_sig_figs(&self, digits: i64) -> ExtResult<Self> {
+        let s = self
+            .inner
+            .round_sig_figs(digits as i32)
+            .map_err(|e| PolarsException::new(format!("roundSigFigs failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Truncate numeric data toward zero to the given number of decimal places
+    #[php(defaults(decimals = 0))]
+    pub fn truncate(&self, decimals: i64) -> ExtResult<Self> {
+        let s = self
+            .inner
+            .truncate(decimals.max(0) as u32)
+            .map_err(|e| PolarsException::new(format!("truncate failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Set values outside the given boundaries to the boundary value
+    pub fn clip(&self, lowerBound: Option<&Zval>, upperBound: Option<&Zval>) -> ExtResult<Self> {
+        let min_s = match lowerBound {
+            Some(v) if v.get_type() != PhpDataType::Null => {
+                Some(zval_to_typed_scalar_series(&self.inner, v)?)
+            }
+            _ => None,
+        };
+        let max_s = match upperBound {
+            Some(v) if v.get_type() != PhpDataType::Null => {
+                Some(zval_to_typed_scalar_series(&self.inner, v)?)
+            }
+            _ => None,
+        };
+        let result = match (&min_s, &max_s) {
+            (Some(min), Some(max)) => clip_op(&self.inner, min, max),
+            (Some(min), None) => clip_min_op(&self.inner, min),
+            (None, Some(max)) => clip_max_op(&self.inner, max),
+            (None, None) => {
+                return Ok(Self {
+                    inner: self.inner.clone(),
+                });
+            }
+        };
+        result
+            .map(|s| Self { inner: s })
+            .map_err(|e| PolarsException::new(format!("clip failed: {}", e)))
+    }
+
+    /// Bin continuous values into discrete categories delimited by breakpoints
+    #[php(defaults(leftClosed = true, includeBreaks = false))]
+    pub fn cut(
+        &self,
+        breaks: &ZendHashTable,
+        labels: Option<Vec<String>>,
+        leftClosed: bool,
+        includeBreaks: bool,
+    ) -> ExtResult<Self> {
+        let breaks = zval_array_to_vec_f64(breaks)?;
+        let labels = labels.map(|l| l.into_iter().map(PlSmallStr::from).collect::<Vec<_>>());
+        let s = cut_op(&self.inner, breaks, labels, leftClosed, includeBreaks)
+            .map_err(|e| PolarsException::new(format!("cut failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Bin continuous values into discrete categories based on their quantiles
+    #[php(defaults(leftClosed = true, allowDuplicates = false, includeBreaks = false))]
+    pub fn qcut(
+        &self,
+        quantiles: &ZendHashTable,
+        labels: Option<Vec<String>>,
+        leftClosed: bool,
+        allowDuplicates: bool,
+        includeBreaks: bool,
+    ) -> ExtResult<Self> {
+        let probs = zval_array_to_vec_f64(quantiles)?;
+        let labels = labels.map(|l| l.into_iter().map(PlSmallStr::from).collect::<Vec<_>>());
+        let s = qcut_op(
+            &self.inner,
+            probs,
+            labels,
+            leftClosed,
+            allowDuplicates,
+            includeBreaks,
+        )
+        .map_err(|e| PolarsException::new(format!("qcut failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Drop all floating point NaN values
+    #[php(name = "dropNans")]
+    pub fn drop_nans(&self) -> ExtResult<Self> {
+        let mask = self
+            .inner
+            .is_not_nan()
+            .map_err(|e| PolarsException::new(format!("dropNans failed: {}", e)))?;
+        let s = self
+            .inner
+            .filter(&mask)
+            .map_err(|e| PolarsException::new(format!("dropNans failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Explode a list Series into a flat Series
+    #[php(defaults(emptyAsNull = false, keepNulls = true))]
+    pub fn explode(&self, emptyAsNull: bool, keepNulls: bool) -> ExtResult<Self> {
+        let options = ExplodeOptions {
+            empty_as_null: emptyAsNull,
+            keep_nulls: keepNulls,
+        };
+        let s = self
+            .inner
+            .explode(options)
+            .map_err(|e| PolarsException::new(format!("explode failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Fill floating point NaN values with a fill value
+    #[php(name = "fillNan")]
+    pub fn fill_nan(&self, value: &Zval) -> ExtResult<Self> {
+        let mask = self
+            .inner
+            .is_nan()
+            .map_err(|e| PolarsException::new(format!("fillNan failed: {}", e)))?;
+        let value_series = zval_to_typed_scalar_series(&self.inner, value)?;
+        let s = value_series
+            .zip_with(&mask, &self.inner)
+            .map_err(|e| PolarsException::new(format!("fillNan failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Fill null values using the specified value or strategy
+    /// @param mixed $value Fill value (takes precedence over $strategy when not null)
+    /// @param string|null $strategy One of: forward, backward, min, max, mean, zero, one
+    /// @param int|null $limit Maximum number of consecutive nulls to fill (forward/backward)
+    pub fn fill_null(
+        &self,
+        value: Option<&Zval>,
+        strategy: Option<String>,
+        limit: Option<i64>,
+    ) -> ExtResult<Self> {
+        if let Some(v) = value {
+            if v.get_type() != PhpDataType::Null {
+                let mask = self.inner.is_null();
+                let value_series = zval_to_typed_scalar_series(&self.inner, v)?;
+                let s = value_series
+                    .zip_with(&mask, &self.inner)
+                    .map_err(|e| PolarsException::new(format!("fillNull failed: {}", e)))?;
+                return Ok(Self { inner: s });
+            }
+        }
+        let strategy = strategy.ok_or_else(|| {
+            PolarsException::new(
+                "fillNull requires either a value or a strategy (forward, backward, min, max, mean, zero, one)"
+                    .to_string(),
+            )
+        })?;
+        let limit = limit.map(|l| l.max(0) as IdxSize);
+        let strat = match strategy.to_lowercase().as_str() {
+            "forward" => FillNullStrategy::Forward(limit),
+            "backward" => FillNullStrategy::Backward(limit),
+            "min" => FillNullStrategy::Min,
+            "max" => FillNullStrategy::Max,
+            "mean" => FillNullStrategy::Mean,
+            "zero" => FillNullStrategy::Zero,
+            "one" => FillNullStrategy::One,
+            _ => {
+                return Err(PolarsException::new(format!(
+                    "Unknown fillNull strategy: '{}'. Use: forward, backward, min, max, mean, zero, one",
+                    strategy
+                )));
+            }
+        };
+        let filled = self
+            .inner
+            .fill_null(strat)
+            .map_err(|e| PolarsException::new(format!("fillNull failed: {}", e)))?;
+        Ok(Self { inner: filled })
+    }
+
+    /// Filter elements by a boolean mask
+    pub fn filter(&self, predicate: &PhpSeries) -> ExtResult<Self> {
+        let mask = predicate.inner.bool().map_err(|e| {
+            PolarsException::new(format!("filter predicate must be a boolean Series: {}", e))
+        })?;
+        let s = self
+            .inner
+            .filter(mask)
+            .map_err(|e| PolarsException::new(format!("filter failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Take values by index
+    #[php(defaults(nullOnOob = false))]
+    pub fn gather(&self, indices: &ZendHashTable, nullOnOob: bool) -> ExtResult<Self> {
+        let idx = zval_array_to_vec_i64(indices)?;
+        let idx: Vec<IdxSize> = idx
+            .iter()
+            .map(|&i| {
+                if i < 0 {
+                    Err(PolarsException::new(format!(
+                        "gather indices must be >= 0, got {}",
+                        i
+                    )))
+                } else {
+                    Ok(i as IdxSize)
+                }
+            })
+            .collect::<ExtResult<Vec<_>>>()?;
+        if nullOnOob {
+            let n = self.inner.len();
+            let out: Vec<AnyValue<'static>> = idx
+                .iter()
+                .map(|&i| {
+                    if (i as usize) < n {
+                        self.inner
+                            .get(i as usize)
+                            .map(|av| av.into_static())
+                            .unwrap_or(AnyValue::Null)
+                    } else {
+                        AnyValue::Null
+                    }
+                })
+                .collect();
+            let s = Series::from_any_values_and_dtype(
+                self.inner.name().clone(),
+                &out,
+                self.inner.dtype(),
+                true,
+            )
+            .map_err(|e| PolarsException::new(format!("gather failed: {}", e)))?;
+            Ok(Self { inner: s })
+        } else {
+            let idx_ca = IdxCa::new_vec(PlSmallStr::EMPTY, idx);
+            let s = self
+                .inner
+                .take(&idx_ca)
+                .map_err(|e| PolarsException::new(format!("gather failed: {}", e)))?;
+            Ok(Self { inner: s })
+        }
+    }
+
+    /// Take every nth value in the Series, starting at offset
+    #[php(name = "gatherEvery", defaults(offset = 0))]
+    pub fn gather_every(&self, n: i64, offset: i64) -> ExtResult<Self> {
+        if n <= 0 {
+            return Err(PolarsException::new(
+                "gatherEvery n must be > 0".to_string(),
+            ));
+        }
+        let s = self
+            .inner
+            .gather_every(n as usize, offset.max(0) as usize)
+            .map_err(|e| PolarsException::new(format!("gatherEvery failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Interpolate intermediate values
+    #[php(defaults(method = "linear".to_string()))]
+    pub fn interpolate(&self, method: String) -> ExtResult<Self> {
+        let m = match method.to_lowercase().as_str() {
+            "linear" => InterpolationMethod::Linear,
+            "nearest" => InterpolationMethod::Nearest,
+            _ => {
+                return Err(PolarsException::new(format!(
+                    "Unknown interpolate method: '{}'. Use: linear, nearest",
+                    method
+                )));
+            }
+        };
+        Ok(Self {
+            inner: interpolate_op(&self.inner, m),
+        })
+    }
+
+    /// Interpolate intermediate values with x-coordinates based on another Series
+    #[php(name = "interpolateBy")]
+    pub fn interpolate_by(&self, by: &PhpSeries) -> ExtResult<Self> {
+        let by_is_sorted = by.inner.is_sorted_flag() == IsSorted::Ascending;
+        let out = interpolate_by_op(
+            &Column::from(self.inner.clone()),
+            &Column::from(by.inner.clone()),
+            by_is_sorted,
+        )
+        .map_err(|e| PolarsException::new(format!("interpolateBy failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Get the first n elements (alias of head)
+    #[php(defaults(n = 10))]
+    pub fn limit(&self, n: i64) -> Self {
+        Self {
+            inner: self.inner.limit(n.max(0) as usize),
+        }
+    }
+
+    /// Create a new Series of the given length filled with the value at the given index
+    #[php(name = "newFromIndex")]
+    pub fn new_from_index(&self, index: i64, length: i64) -> ExtResult<Self> {
+        let index = index.max(0) as usize;
+        let length = length.max(0) as usize;
+        if !self.inner.is_empty() && index >= self.inner.len() {
+            return Err(PolarsException::new(format!(
+                "newFromIndex index {} out of bounds for Series with {} elements",
+                index,
+                self.inner.len()
+            )));
+        }
+        Ok(Self {
+            inner: self.inner.new_from_index(index, length),
+        })
+    }
+
+    /// Create a single chunk of memory for this Series
+    #[php(defaults(inPlace = false))]
+    pub fn rechunk(&mut self, inPlace: bool) -> ExtResult<Option<Self>> {
+        let rechunked = self.inner.rechunk();
+        if inPlace {
+            self.inner = rechunked;
+            Ok(None)
+        } else {
+            Ok(Some(Self { inner: rechunked }))
+        }
+    }
+
+    /// Repeat the elements in this Series as specified by the given integer Series
+    #[php(name = "repeatBy")]
+    pub fn repeat_by(&self, by: &PhpSeries) -> ExtResult<Self> {
+        let by_cast = by
+            .inner
+            .cast(&IDX_DTYPE)
+            .map_err(|e| PolarsException::new(format!("repeatBy 'by' must be integer: {}", e)))?;
+        let by_idx = by_cast
+            .idx()
+            .map_err(|e| PolarsException::new(format!("repeatBy 'by' must be integer: {}", e)))?;
+        let out = repeat_by_op(&self.inner, by_idx)
+            .map_err(|e| PolarsException::new(format!("repeatBy failed: {}", e)))?;
+        Ok(Self {
+            inner: out.into_series(),
+        })
+    }
+
+    /// Reshape this Series to a flat Series or an Array Series (-1 infers the dimension)
+    pub fn reshape(&self, dimensions: &ZendHashTable) -> ExtResult<Self> {
+        let mut dims: Vec<ReshapeDimension> = Vec::new();
+        for (_, v) in dimensions.iter() {
+            let d = v.long().ok_or_else(|| {
+                PolarsException::new("reshape dimensions must be integers".into())
+            })?;
+            if d < 0 {
+                dims.push(ReshapeDimension::Infer);
+            } else {
+                dims.push(ReshapeDimension::Specified(Dimension::new(d as u64)));
+            }
+        }
+        let s = self
+            .inner
+            .reshape_array(&dims)
+            .map_err(|e| PolarsException::new(format!("reshape failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Compress the Series data using run-length encoding (returns a struct Series with len/run fields)
+    pub fn rle(&self) -> ExtResult<Self> {
+        let col = Column::from(self.inner.clone());
+        let out = rle_op(&col).map_err(|e| PolarsException::new(format!("rle failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Get a distinct integer ID for each run of identical values
+    #[php(name = "rleId")]
+    pub fn rle_id(&self) -> ExtResult<Self> {
+        let col = Column::from(self.inner.clone());
+        let out =
+            rle_id_op(&col).map_err(|e| PolarsException::new(format!("rleId failed: {}", e)))?;
+        Ok(Self {
+            inner: out.as_materialized_series_maintain_scalar(),
+        })
+    }
+
+    /// Randomly sample by count or fraction
+    /// @param int|null $n Number of elements to sample (ignored if $fraction is set)
+    /// @param float|null $fraction Fraction of elements to sample (0.0 to 1.0), overrides $n
+    /// @param bool $withReplacement Allow sampling with replacement
+    /// @param bool $shuffle Shuffle the sampled elements
+    /// @param int|null $seed Random seed for reproducibility
+    #[php(defaults(withReplacement = false, shuffle = false))]
+    pub fn sample(
+        &self,
+        n: Option<i64>,
+        fraction: Option<f64>,
+        withReplacement: bool,
+        shuffle: bool,
+        seed: Option<i64>,
+    ) -> ExtResult<Self> {
+        let seed = seed.map(|s| s as u64);
+        let inner = if let Some(frac) = fraction {
+            self.inner
+                .sample_frac(frac, withReplacement, Some(shuffle), seed)
+                .map_err(|e| PolarsException::new(format!("sample failed: {}", e)))?
+        } else {
+            match n {
+                Some(n) if n > 0 => self
+                    .inner
+                    .sample_n(n as usize, withReplacement, Some(shuffle), seed)
+                    .map_err(|e| PolarsException::new(format!("sample failed: {}", e)))?,
+                _ => {
+                    return Err(PolarsException::new(
+                        "sample requires either n (> 0) or fraction".to_string(),
+                    ));
+                }
+            }
+        };
+        Ok(Self { inner })
+    }
+
+    /// Shuffle the contents of this Series
+    pub fn shuffle(&self, seed: Option<i64>) -> Self {
+        Self {
+            inner: self.inner.shuffle(seed.map(|s| s as u64)),
+        }
+    }
+
+    /// Shift values by the given number of indices (shifted-in values are null unless fillValue is given)
+    #[php(defaults(n = 1))]
+    pub fn shift(&self, n: i64, fillValue: Option<&Zval>) -> ExtResult<Self> {
+        let shifted = self.inner.shift(n);
+        if let Some(v) = fillValue {
+            if v.get_type() != PhpDataType::Null {
+                let value_series = zval_to_typed_scalar_series(&shifted, v)?;
+                let mask = shifted.is_null();
+                let out = value_series
+                    .zip_with(&mask, &shifted)
+                    .map_err(|e| PolarsException::new(format!("shift failed: {}", e)))?;
+                return Ok(Self { inner: out });
+            }
+        }
+        Ok(Self { inner: shifted })
+    }
+
+    /// Shrink numeric Series to the minimal required datatype
+    #[php(name = "shrinkDtype")]
+    pub fn shrink_dtype(&self) -> ExtResult<Self> {
+        let s = self
+            .inner
+            .shrink_type()
+            .map_err(|e| PolarsException::new(format!("shrinkDtype failed: {}", e)))?;
+        Ok(Self { inner: s })
+    }
+
+    /// Shrink Series memory usage (in place)
+    #[php(name = "shrinkToFit")]
+    pub fn shrink_to_fit(&mut self) {
+        self.inner.shrink_to_fit();
+    }
+
+    /// Execute a SQL query against the Series (registered as a single-column table)
+    #[php(defaults(tableName = "self".to_string()))]
+    pub fn sql(&self, query: String, tableName: String) -> ExtResult<PhpDataFrame> {
+        let df = DataFrame::new_infer_height(vec![Column::from(self.inner.clone())])
+            .map_err(|e| PolarsException::new(format!("sql failed: {}", e)))?;
+        let mut ctx = SQLContext::new();
+        ctx.register(&tableName, df.lazy());
+        let lf = ctx
+            .execute(&query)
+            .map_err(|e| PolarsException::new(format!("sql query failed: {}", e)))?;
+        let out = lf
+            .collect()
+            .map_err(|e| PolarsException::new(format!("sql query failed: {}", e)))?;
+        Ok(PhpDataFrame::from(out))
+    }
+
+    /// Get dummy/indicator variables (returns a DataFrame)
+    #[php(name = "toDummies", defaults(dropFirst = false, dropNulls = false))]
+    pub fn to_dummies(
+        &self,
+        separator: Option<String>,
+        dropFirst: bool,
+        dropNulls: bool,
+    ) -> ExtResult<PhpDataFrame> {
+        let df = self
+            .inner
+            .to_dummies(separator.as_deref(), dropFirst, dropNulls)
+            .map_err(|e| PolarsException::new(format!("toDummies failed: {}", e)))?;
+        Ok(PhpDataFrame::from(df))
+    }
+
+    /// Take values from self or other based on the given boolean mask
+    /// (where the mask is true the value from this Series is kept, otherwise from $other)
+    #[php(name = "zipWith")]
+    pub fn zip_with(&self, mask: &PhpSeries, other: &PhpSeries) -> ExtResult<Self> {
+        let mask_ca = mask.inner.bool().map_err(|e| {
+            PolarsException::new(format!("zipWith mask must be a boolean Series: {}", e))
+        })?;
+        let out = self
+            .inner
+            .zip_with(mask_ca, &other.inner)
+            .map_err(|e| PolarsException::new(format!("zipWith failed: {}", e)))?;
+        Ok(Self { inner: out })
+    }
+
     /// Display the Series
     #[php(name = "__toString")]
     pub fn __to_string(&self) -> String {
@@ -806,6 +1551,70 @@ fn zval_to_scalar_series(reference: &Series, value: &Zval) -> ExtResult<Series> 
             value.get_type()
         ))),
     }
+}
+
+/// Convert a PHP Zval to an owned Polars AnyValue
+fn zval_to_any_value(value: &Zval) -> ExtResult<AnyValue<'static>> {
+    match value.get_type() {
+        PhpDataType::Long => Ok(AnyValue::Int64(value.long().unwrap())),
+        PhpDataType::Double => Ok(AnyValue::Float64(value.double().unwrap())),
+        PhpDataType::String => Ok(AnyValue::StringOwned(PlSmallStr::from(
+            value.string().unwrap(),
+        ))),
+        PhpDataType::Bool | PhpDataType::True | PhpDataType::False => {
+            Ok(AnyValue::Boolean(value.bool().unwrap()))
+        }
+        PhpDataType::Null => Ok(AnyValue::Null),
+        _ => Err(PolarsException::new(format!(
+            "Unsupported type for value: {}",
+            value.get_type()
+        ))),
+    }
+}
+
+/// Convert a PHP array of integers to Vec<i64>
+fn zval_array_to_vec_i64(arr: &ZendHashTable) -> ExtResult<Vec<i64>> {
+    arr.values()
+        .map(|v| {
+            v.long()
+                .ok_or_else(|| PolarsException::new("Expected an array of integers".to_string()))
+        })
+        .collect()
+}
+
+/// Convert a PHP array of numbers (int or float) to Vec<f64>
+fn zval_array_to_vec_f64(arr: &ZendHashTable) -> ExtResult<Vec<f64>> {
+    arr.values()
+        .map(|v| match v.get_type() {
+            PhpDataType::Long => Ok(v.long().unwrap() as f64),
+            PhpDataType::Double => Ok(v.double().unwrap()),
+            _ => Err(PolarsException::new(
+                "Expected an array of numbers".to_string(),
+            )),
+        })
+        .collect()
+}
+
+/// Convert a PHP array of \\Polars\\Series objects to Vec<Series>
+fn zval_array_to_series_list(arr: &ZendHashTable) -> ExtResult<Vec<Series>> {
+    arr.values()
+        .map(|v| {
+            v.extract::<&PhpSeries>()
+                .map(|s| s.inner.clone())
+                .ok_or_else(|| {
+                    PolarsException::new(
+                        "Expected an array of \\Polars\\Series objects".to_string(),
+                    )
+                })
+        })
+        .collect()
+}
+
+/// Convert a PHP Zval to a Series filled with the value, cast to the reference dtype
+fn zval_to_typed_scalar_series(reference: &Series, value: &Zval) -> ExtResult<Series> {
+    let s = zval_to_scalar_series(reference, value)?;
+    s.cast(reference.dtype())
+        .map_err(|e| PolarsException::new(format!("Cannot cast fill value to Series dtype: {}", e)))
 }
 
 // ==================== Trait Implementations ====================

@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 
 ## 0.6.0
 
+### New Series modify/select methods (#9)
+
+Implements the remaining `Series` modify/select methods from the Python API:
+
+- In place (return `void`, like Python): `append()`, `extend()`, `clear(n)`, `extendConstant(value, n)`, `set(mask, value)`, `scatter(indices, values)`
+- Selection/ordering: `argSort()`, `topK()`, `bottomK()`, `topKBy()`, `bottomKBy()`, `filter()`, `gather()`, `gatherEvery()`, `limit()`, `newFromIndex()`, `rechunk()`, `shift()`, `zipWith()`
+- Rounding: `ceil()`, `floor()`, `round()`, `roundSigFigs()`, `truncate()`, `clip()`
+- Null/NaN: `dropNans()`, `fillNan()`, `fillNull()` (value or strategy + limit)
+- Binning: `cut()`, `qcut()`
+- Interpolation: `interpolate()`, `interpolateBy()`
+- Shape: `reshape()`, `explode()`, `repeatBy()`, `rle()`, `rleId()`
+- Sampling: `sample()`, `shuffle()`
+- Misc: `shrinkDtype()`, `shrinkToFit()`, `sql()` (returns `DataFrame`), `toDummies()` (returns `DataFrame`)
+- `any_value_to_zval` now renders categorical/enum values as plain strings (no extra quotes), fixing `toArray()` output for `cut()`/`qcut()` results
+- New `compatibilty/Series.md` tracking table for the Series Python API
+
 ### Windows support
 - Build and test the extension on Windows (`windows-latest`, `x86_64-pc-windows-msvc`) in CI for PHP 8.3-8.6; release artifacts now include `*-Windows.dll`
 - Enable the previously commented-out Windows entries in the build/test matrices of `.github/workflows/build.yaml` (nightly Rust toolchain on Windows, required for the `abi_vectorcall` ABI enabled in `src/lib.rs`; `rust-lld` linker and `+crt-static` were already configured for Windows)
