@@ -497,6 +497,194 @@ $s2 = new Series('x', [1, 2, 2, 3, 3, 3]);
 $s2->nUnique(); // 3
 ```
 
+## Descriptive Methods
+
+### chunkLengths
+
+```{php:method} chunkLengths(): array
+```
+
+Get the length of each chunk.
+
+:returns: array of int
+
+### nChunks
+
+```{php:method} nChunks(): int
+```
+
+Get the number of chunks.
+
+:returns: int
+
+### estimatedSize
+
+```{php:method} estimatedSize(): int
+```
+
+Get the estimated memory size of the Series in bytes.
+
+:returns: int
+
+### hasNulls
+
+```{php:method} hasNulls(): bool
+```
+
+Check if the Series contains any null values.
+
+:returns: bool
+
+### hasValidity
+
+```{php:method} hasValidity(): bool
+```
+
+Check if the Series has a validity bitmap (i.e. may contain nulls).
+
+:returns: bool
+
+### isDuplicated
+
+```{php:method} isDuplicated(): Series
+```
+
+Get a boolean mask of duplicated values.
+
+:returns: Series (boolean)
+
+### isUnique
+
+```{php:method} isUnique(): Series
+```
+
+Get a boolean mask of unique (non-duplicated) values.
+
+:returns: Series (boolean)
+
+### isFirstDistinct
+
+```{php:method} isFirstDistinct(): Series
+```
+
+Get a boolean mask marking the first occurrence of each distinct value.
+
+:returns: Series (boolean)
+
+### isLastDistinct
+
+```{php:method} isLastDistinct(): Series
+```
+
+Get a boolean mask marking the last occurrence of each distinct value.
+
+:returns: Series (boolean)
+
+### isFinite
+
+```{php:method} isFinite(): Series
+```
+
+Get a boolean mask of finite values (numeric Series only; NaN is not finite).
+
+:returns: Series (boolean)
+
+### isInfinite
+
+```{php:method} isInfinite(): Series
+```
+
+Get a boolean mask of infinite values (numeric Series only).
+
+:returns: Series (boolean)
+
+### isSorted
+
+```{php:method} isSorted(bool $descending = false): bool
+```
+
+Check if the Series is sorted.
+
+:param bool $descending: Check for descending order instead
+:returns: bool
+
+### isIn
+
+```{php:method} isIn(Series|array $other, bool $nullsEqual = false): Series
+```
+
+Check which values are present in another Series or array.
+
+:param Series|array $other: Values to check membership against
+:param bool $nullsEqual: Treat nulls as equal to nulls
+:returns: Series (boolean)
+
+**Example:**
+
+```php
+$s = new Series('x', [1, 2, 3, 4]);
+$s->isIn([2, 4])->toArray(); // [false, true, false, true]
+```
+
+### lowerBound
+
+```{php:method} lowerBound(): mixed
+```
+
+Get the minimal value that the Series dtype can hold.
+
+:returns: mixed
+
+### upperBound
+
+```{php:method} upperBound(): mixed
+```
+
+Get the maximal value that the Series dtype can hold.
+
+:returns: mixed
+
+### uniqueCounts
+
+```{php:method} uniqueCounts(): Series
+```
+
+Get the count of each unique value, in order of appearance.
+
+:returns: Series (integer)
+
+### valueCounts
+
+```{php:method} valueCounts(bool $sort = false, bool $parallel = false, string $countName = "count", bool $normalize = false): DataFrame
+```
+
+Get a DataFrame with the unique values of the Series and a count column.
+
+:param bool $sort: Sort by count descending
+:param bool $parallel: Run in parallel
+:param string $countName: Name of the count column
+:param bool $normalize: Return fractions instead of counts
+:returns: DataFrame with columns `["<name>", $countName]`
+
+### describe
+
+```{php:method} describe(): DataFrame
+```
+
+Get a DataFrame with descriptive statistics of the Series. Numeric Series get
+`count`, `null_count`, `mean`, `std`, `min`, `25%`, `50%`, `75%`, `max` rows (float
+values); other Series get `count`, `null_count`, `min`, `max` rows (string values).
+
+:returns: DataFrame with columns `["statistic", "<name>"]`
+
+**Example:**
+
+```php
+$s = new Series('x', [1, 2, 3, 4, 5]);
+$s->describe()->getSeries('statistic')->toArray();
+// ['count', 'null_count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max']
+```
+
 ## Boolean Operations
 
 ### isNull

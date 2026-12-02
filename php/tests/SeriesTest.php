@@ -370,6 +370,174 @@ class SeriesTest extends TestCase
         $this->assertFalse($someFalse->all());
     }
 
+    // ==================== Descriptive Tests ====================
+
+    public function testChunkLengths(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $this->assertEquals([5], $s->chunkLengths());
+    }
+
+    public function testNChunks(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $this->assertEquals(1, $s->nChunks());
+    }
+
+    public function testEstimatedSize(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $this->assertGreaterThan(0, $s->estimatedSize());
+    }
+
+    public function testHasNulls(): void
+    {
+        $this->assertTrue((new Series('x', [1, null, 3]))->hasNulls());
+        $this->assertFalse((new Series('x', [1, 2, 3]))->hasNulls());
+    }
+
+    public function testHasValidity(): void
+    {
+        $this->assertTrue((new Series('x', [1, null, 3]))->hasValidity());
+        $this->assertFalse((new Series('x', [1, 2, 3]))->hasValidity());
+    }
+
+    public function testIsDuplicated(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3]);
+        $result = $s->isDuplicated()->toArray();
+        $this->assertEquals([false, true, true, false], $result);
+    }
+
+    public function testIsUnique(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3]);
+        $result = $s->isUnique()->toArray();
+        $this->assertEquals([true, false, false, true], $result);
+    }
+
+    public function testIsFirstDistinct(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3]);
+        $result = $s->isFirstDistinct()->toArray();
+        $this->assertEquals([true, true, false, true], $result);
+    }
+
+    public function testIsLastDistinct(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3]);
+        $result = $s->isLastDistinct()->toArray();
+        $this->assertEquals([true, false, true, true], $result);
+    }
+
+    public function testIsFinite(): void
+    {
+        $s = new Series('x', [1.0, INF, -INF, NAN]);
+        $this->assertEquals([true, false, false, false], $s->isFinite()->toArray());
+    }
+
+    public function testIsInfinite(): void
+    {
+        $s = new Series('x', [1.0, INF, -INF, NAN]);
+        $this->assertEquals([false, true, true, false], $s->isInfinite()->toArray());
+    }
+
+    public function testIsSorted(): void
+    {
+        $this->assertTrue((new Series('x', [1, 2, 3]))->isSorted());
+        $this->assertTrue((new Series('x', [1, 1, 2]))->isSorted());
+        $this->assertFalse((new Series('x', [3, 2, 1]))->isSorted());
+        $this->assertTrue((new Series('x', [3, 2, 1]))->isSorted(descending: true));
+        $this->assertFalse((new Series('x', [1, 2, 3]))->isSorted(descending: true));
+    }
+
+    public function testIsInWithArray(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4]);
+        $result = $s->isIn([2, 4])->toArray();
+        $this->assertEquals([false, true, false, true], $result);
+    }
+
+    public function testIsInWithSeries(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4]);
+        $other = new Series('y', [2, 4]);
+        $result = $s->isIn($other)->toArray();
+        $this->assertEquals([false, true, false, true], $result);
+    }
+
+    public function testIsInNullsEqual(): void
+    {
+        $s = new Series('x', [1, null]);
+        $this->assertEquals([false, false], $s->isIn([null])->toArray());
+        $this->assertEquals([false, true], $s->isIn([null], nullsEqual: true)->toArray());
+    }
+
+    public function testLowerBound(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $this->assertEquals(PHP_INT_MIN, $s->lowerBound());
+    }
+
+    public function testUpperBound(): void
+    {
+        $s = new Series('x', [1, 2, 3]);
+        $this->assertEquals(PHP_INT_MAX, $s->upperBound());
+    }
+
+    public function testUniqueCounts(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3, 3, 3]);
+        $result = $s->uniqueCounts();
+        $this->assertInstanceOf(Series::class, $result);
+        $this->assertEquals([1, 2, 3], $result->toArray());
+    }
+
+    public function testValueCounts(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3, 3, 3]);
+        $df = $s->valueCounts(sort: true);
+        $this->assertInstanceOf(DataFrame::class, $df);
+        $this->assertEquals(['x', 'count'], $df->columnNames());
+        $this->assertEquals([3, 2, 1], $df->column('x')->toArray());
+        $this->assertEquals([3, 2, 1], $df->column('count')->toArray());
+    }
+
+    public function testValueCountsNormalize(): void
+    {
+        $s = new Series('x', [1, 2, 2, 3, 3, 3]);
+        $df = $s->valueCounts(sort: true, normalize: true);
+        $counts = $df->column('count')->toArray();
+        $this->assertEqualsWithDelta([0.5, 1 / 3, 1 / 6], $counts, 1e-9);
+    }
+
+    public function testDescribeNumeric(): void
+    {
+        $s = new Series('x', [1, 2, 3, 4, 5]);
+        $df = $s->describe();
+        $this->assertInstanceOf(DataFrame::class, $df);
+        $this->assertEquals(['statistic', 'x'], $df->columnNames());
+        $this->assertEquals(
+            ['count', 'null_count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max'],
+            $df->column('statistic')->toArray()
+        );
+        $values = $df->column('x')->toArray();
+        $this->assertEqualsWithDelta(
+            [5.0, 0.0, 3.0, 1.5811388300841898, 1.0, 2.0, 3.0, 4.0, 5.0],
+            $values,
+            1e-9
+        );
+    }
+
+    public function testDescribeStrings(): void
+    {
+        $s = new Series('x', ['a', 'b', 'a']);
+        $df = $s->describe();
+        $this->assertEquals(['statistic', 'x'], $df->columnNames());
+        $this->assertEquals(['count', 'null_count', 'min', 'max'], $df->column('statistic')->toArray());
+        $this->assertEquals(['3', '0', 'a', 'b'], $df->column('x')->toArray());
+    }
+
     // ==================== Comparison Tests ====================
 
     public function testEq(): void

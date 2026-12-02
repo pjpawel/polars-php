@@ -61,3 +61,35 @@
 | truncate           | truncate         | [X]             | [X]        | Truncates toward zero (numeric rounding op), like Python                                                  |
 | unique             | unique           | [X]             | [X]        |                                                                                                          |
 | zip_with           | zipWith          | [X]             | [X]        | Where mask is true the value from this Series is kept, otherwise from `other`                            |
+
+## Series descriptive methods
+[Reference](https://docs.pola.rs/api/python/stable/reference/series/descriptive.html)
+
+| Python method name | PHP method name  | Is implemented? | Is tested? | Differences                                                       |
+|--------------------|------------------|-----------------|------------|-------------------------------------------------------------------|
+| chunk_lengths      | chunkLengths     | [X]             | [X]        |                                                                   |
+| describe           | describe         | [X]             | [X]        | Returns a `DataFrame`; numeric stats as floats, others as strings |
+| estimated_size     | estimatedSize    | [X]             | [X]        |                                                                   |
+| has_nulls          | hasNulls         | [X]             | [X]        |                                                                   |
+| has_validity       | hasValidity      | [X]             | [X]        |                                                                   |
+| is_duplicated      | isDuplicated     | [X]             | [X]        |                                                                   |
+| is_empty           | isEmpty          | [X]             | [X]        |                                                                   |
+| is_finite          | isFinite         | [X]             | [X]        |                                                                   |
+| is_first_distinct  | isFirstDistinct  | [X]             | [X]        |                                                                   |
+| is_in              | isIn             | [X]             | [X]        | Accepts a `Series` or an array; `nullsEqual` like Python          |
+| is_infinite        | isInfinite       | [X]             | [X]        |                                                                   |
+| is_last_distinct   | isLastDistinct   | [X]             | [X]        |                                                                   |
+| is_nan             | isNan            | [X]             | [X]        |                                                                   |
+| is_not_nan         | isNotNan         | [X]             | [X]        |                                                                   |
+| is_not_null        | isNotNull        | [X]             | [X]        |                                                                   |
+| is_null            | isNull           | [X]             | [X]        |                                                                   |
+| is_sorted          | isSorted         | [X]             | [X]        | `isSorted(descending: true)` checks descending order              |
+| is_unique          | isUnique         | [X]             | [X]        |                                                                   |
+| len                | len              | [X]             | [X]        |                                                                   |
+| lower_bound        | lowerBound       | [X]             | [X]        | Lower bound of the dtype                                          |
+| n_chunks           | nChunks          | [X]             | [X]        |                                                                   |
+| n_unique           | nUnique          | [X]             | [X]        |                                                                   |
+| null_count         | nullCount        | [X]             | [X]        |                                                                   |
+| unique_counts      | uniqueCounts     | [X]             | [X]        |                                                                   |
+| upper_bound        | upperBound       | [X]             | [X]        | Upper bound of the dtype                                          |
+| value_counts       | valueCounts      | [X]             | [X]        | Returns a `DataFrame`; `sort`, `parallel`, `countName`, `normalize` |
