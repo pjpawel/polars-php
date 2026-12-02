@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 
 ## 0.6.0
 
+### New DataFrame miscellaneous methods (#26)
+
+Implements the remaining `DataFrame` miscellaneous methods from the Python API:
+
+- `corr(label)` - pairwise Pearson correlation matrix of the numeric columns, with an optional label column
+- `mapColumns(columns, function)` - apply a callback (`Series -> Series`) to the given columns
+- `mapRows(function)` - apply a callback over the rows; rows are passed as associative arrays and the output schema is inferred from the first returned row
+- `serialize(file, format)` / `DataFrame::deserialize(source, format)` - binary (Arrow IPC, default) or JSON round-trip serialization
+- Also updates `doc/dataframe.md`, `compatibilty/DataFrame.md`, `php/polars.stubs.php` and adds PHPUnit coverage
+
 ### New Series descriptive methods (#7)
 
 Implements the remaining `Series` descriptive methods from the Python API:

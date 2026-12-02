@@ -100,6 +100,14 @@ namespace Polars {
         public function copy(): \Polars\DataFrame {}
 
         /**
+         * Return pairwise Pearson product-moment correlation coefficients between the numeric columns
+         *
+         * @param string|null $label
+         * @return \Polars\DataFrame
+         */
+        public function corr(?string $label = null): \Polars\DataFrame {}
+
+        /**
          * @return \Polars\DataFrame Return the number of non-null elements for each column.
          *
          * @return \Polars\DataFrame
@@ -112,6 +120,15 @@ namespace Polars {
          * @return \Polars\DataFrame
          */
         public function describe(): \Polars\DataFrame {}
+
+        /**
+         * Create a DataFrame from a serialized payload (static method)
+         *
+         * @param string $source
+         * @param string $format
+         * @return \Polars\DataFrame
+         */
+        public static function deserialize(string $source, string $format = 'binary'): \Polars\DataFrame {}
 
         /**
          * Drop specified columns
@@ -390,6 +407,23 @@ namespace Polars {
         public function limit(int $n = 10): \Polars\DataFrame {}
 
         /**
+         * Apply a custom function to the given columns, replacing each with the returned Series
+         *
+         * @param string|string[] $columns
+         * @param mixed $function
+         * @return \Polars\DataFrame
+         */
+        public function mapColumns(mixed $columns, mixed $function): \Polars\DataFrame {}
+
+        /**
+         * Apply a custom function over the rows of the DataFrame
+         *
+         * @param mixed $function
+         * @return \Polars\DataFrame
+         */
+        public function mapRows(mixed $function): \Polars\DataFrame {}
+
+        /**
          * Aggregate the columns of this DataFrame to their maximum value.
          *
          * @return \Polars\DataFrame
@@ -665,6 +699,15 @@ namespace Polars {
          * @return \Polars\DataFrame
          */
         public function selectSeq(array $expressions): \Polars\DataFrame {}
+
+        /**
+         * Serialize this DataFrame to a payload string (and optionally write it to a file)
+         *
+         * @param string|null $file
+         * @param string $format
+         * @return string|null
+         */
+        public function serialize(?string $file = null, string $format = 'binary'): ?string {}
 
         /**
          * Set the sorted flag on a column
@@ -2090,6 +2133,7 @@ namespace Polars {
          * @return \Polars\DataFrame
          */
         public function describe(): \Polars\DataFrame {}
+
 
         /**
          * Drop all floating point NaN values
