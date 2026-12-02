@@ -2029,6 +2029,13 @@ namespace Polars {
         public function ceil(): \Polars\Series {}
 
         /**
+         * Get the length of each chunk
+         *
+         * @return array
+         */
+        public function chunkLengths(): array {}
+
+        /**
          * Clear the Series in place, keeping at most the first n elements (retains the dtype)
          *
          * @param int $n
@@ -2078,6 +2085,13 @@ namespace Polars {
         public function cut(array $breaks, ?array $labels = null, bool $leftClosed = true, bool $includeBreaks = false): \Polars\Series {}
 
         /**
+         * Get a DataFrame with descriptive statistics of the Series
+         *
+         * @return \Polars\DataFrame
+         */
+        public function describe(): \Polars\DataFrame {}
+
+        /**
          * Drop all floating point NaN values
          *
          * @return \Polars\Series
@@ -2099,6 +2113,13 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function eq(mixed $other): \Polars\Series {}
+
+        /**
+         * Get the estimated memory size of the Series in bytes
+         *
+         * @return int
+         */
+        public function estimatedSize(): int {}
 
         /**
          * Explode a list Series into a flat Series
@@ -2241,6 +2262,20 @@ namespace Polars {
         public function gt(mixed $other): \Polars\Series {}
 
         /**
+         * Check if the Series contains any null values
+         *
+         * @return bool
+         */
+        public function hasNulls(): bool {}
+
+        /**
+         * Check if the Series has a validity bitmap
+         *
+         * @return bool
+         */
+        public function hasValidity(): bool {}
+
+        /**
          * Get the first n elements
          *
          * @param int $n
@@ -2272,11 +2307,56 @@ namespace Polars {
         public function interpolateBy(\Polars\Series $by): \Polars\Series {}
 
         /**
+         * Check which values are duplicated
+         *
+         * @return \Polars\Series
+         */
+        public function isDuplicated(): \Polars\Series {}
+
+        /**
          * Check if Series is empty
          *
          * @return bool
          */
         public function isEmpty(): bool {}
+
+        /**
+         * Check which numeric values are finite
+         *
+         * @return \Polars\Series
+         */
+        public function isFinite(): \Polars\Series {}
+
+        /**
+         * Check which values are the first occurrence of a distinct value
+         *
+         * @return \Polars\Series
+         */
+        public function isFirstDistinct(): \Polars\Series {}
+
+        /**
+         * Check which values are present in another Series or array
+         * @param \Polars\Series|array $other
+         *
+         * @param mixed $other
+         * @param bool $nullsEqual
+         * @return \Polars\Series
+         */
+        public function isIn(mixed $other, bool $nullsEqual = false): \Polars\Series {}
+
+        /**
+         * Check which numeric values are infinite
+         *
+         * @return \Polars\Series
+         */
+        public function isInfinite(): \Polars\Series {}
+
+        /**
+         * Check which values are the last occurrence of a distinct value
+         *
+         * @return \Polars\Series
+         */
+        public function isLastDistinct(): \Polars\Series {}
 
         /**
          * Check which values are NaN
@@ -2305,6 +2385,21 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function isNull(): \Polars\Series {}
+
+        /**
+         * Check if the Series is sorted
+         *
+         * @param bool $descending
+         * @return bool
+         */
+        public function isSorted(bool $descending = false): bool {}
+
+        /**
+         * Check which values are unique (not duplicated)
+         *
+         * @return \Polars\Series
+         */
+        public function isUnique(): \Polars\Series {}
 
         /**
          * Get a single value from the Series (must have exactly one element)
@@ -2343,6 +2438,13 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function limit(int $n = 10): \Polars\Series {}
+
+        /**
+         * Get the lower bound of the values that the dtype can hold
+         *
+         * @return mixed
+         */
+        public function lowerBound(): mixed {}
 
         /**
          * Element-wise less than comparison
@@ -2403,6 +2505,13 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function mode(): \Polars\Series {}
+
+        /**
+         * Get the number of chunks
+         *
+         * @return int
+         */
+        public function nChunks(): int {}
 
         /**
          * Count unique values
@@ -2749,6 +2858,31 @@ namespace Polars {
          * @return \Polars\Series
          */
         public function unique(): \Polars\Series {}
+
+        /**
+         * Get the count of each unique value (in order of appearance)
+         *
+         * @return \Polars\Series
+         */
+        public function uniqueCounts(): \Polars\Series {}
+
+        /**
+         * Get the upper bound of the values that the dtype can hold
+         *
+         * @return mixed
+         */
+        public function upperBound(): mixed {}
+
+        /**
+         * Get a DataFrame with the unique values and their counts
+         *
+         * @param bool $sort
+         * @param bool $parallel
+         * @param string $countName
+         * @param bool $normalize
+         * @return \Polars\DataFrame
+         */
+        public function valueCounts(bool $sort = false, bool $parallel = false, string $countName = 'count', bool $normalize = false): \Polars\DataFrame {}
 
         /**
          * Get the variance

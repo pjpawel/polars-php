@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use polars::prelude::{
     AnyValue, ArgAgg, ChunkCompareEq, ChunkCompareIneq, Column, DataFrame, DataType, Dimension,
     ExplodeOptions, FillNullStrategy, IDX_DTYPE, IdxCa, IdxSize, IntoLazy, IntoSeries, NamedFrom,
-    PlSmallStr, QuantileMethod, ReshapeDimension, Series, SortOptions,
+    PlSmallStr, QuantileMethod, ReshapeDimension, Selector, Series, SortOptions, col, lit,
 };
 use polars::series::IsSorted;
 use polars::sql::SQLContext;
@@ -513,6 +513,307 @@ impl PhpSeries {
             PolarsException::new(format!("Failed to get value at index {}: {}", idx, e))
         })?;
         any_value_to_zval(value)
+    }
+
+    // ==================== Descriptive Methods ====================
+
+    /// Get the length of each chunk
+    #[php(name = "chunkLengths")]
+    pub fn chunk_lengths(&self) -> Vec<usize> {
+        self.inner.chunk_lengths().collect()
+    }
+
+    /// Get the number of chunks
+    #[php(name = "nChunks")]
+    pub fn n_chunks(&self) -> usize {
+        self.inner.n_chunks()
+    }
+
+    /// Get the estimated memory size of the Series in bytes
+    #[php(name = "estimatedSize")]
+    pub fn estimated_size(&self) -> usize {
+        self.inner.estimated_size()
+    }
+
+    /// Check if the Series contains any null values
+    #[php(name = "hasNulls")]
+    pub fn has_nulls(&self) -> bool {
+        self.inner.has_nulls()
+    }
+
+    /// Check if the Series has a validity bitmap
+    #[php(name = "hasValidity")]
+    pub fn has_validity(&self) -> bool {
+        self.inner.chunks().iter().any(|chunk| chunk.validity().is_some())
+    }
+
+    /// Check which values are duplicated
+    #[php(name = "isDuplicated")]
+    pub fn is_duplicated(&self) -> ExtResult<Self> {
+        let result = polars_ops::series::is_duplicated(&self.inner)
+            .map_err(|e| PolarsException::new(format!("Cannot compute isDuplicated: {}", e)))?;
+        Ok(Self {
+            inner: result.into_series(),
+        })
+    }
+
+    /// Check which values are unique (not duplicated)
+    #[php(name = "isUnique")]
+    pub fn is_unique(&self) -> ExtResult<Self> {
+        let result = polars_ops::series::is_unique(&self.inner)
+            .map_err(|e| PolarsException::new(format!("Cannot compute isUnique: {}", e)))?;
+        Ok(Self {
+            inner: result.into_series(),
+        })
+    }
+
+    /// Check which values are the first occurrence of a distinct value
+    #[php(name = "isFirstDistinct")]
+    pub fn is_first_distinct(&self) -> ExtResult<Self> {
+        let result = polars_ops::series::is_first_distinct(&self.inner)
+            .map_err(|e| PolarsException::new(format!("Cannot compute isFirstDistinct: {}", e)))?;
+        Ok(Self {
+            inner: result.into_series(),
+        })
+    }
+
+    /// Check which values are the last occurrence of a distinct value
+    #[php(name = "isLastDistinct")]
+    pub fn is_last_distinct(&self) -> ExtResult<Self> {
+        let result = polars_ops::series::is_last_distinct(&self.inner)
+            .map_err(|e| PolarsException::new(format!("Cannot compute isLastDistinct: {}", e)))?;
+        Ok(Self {
+            inner: result.into_series(),
+        })
+    }
+
+    /// Check which numeric values are finite
+    #[php(name = "isFinite")]
+    pub fn is_finite(&self) -> ExtResult<Self> {
+        let result = self
+            .inner
+            .is_finite()
+            .map_err(|e| PolarsException::new(format!("Cannot check isFinite: {}", e)))?;
+        Ok(Self {
+            inner: result.into_series(),
+        })
+    }
+
+    /// Check which numeric values are infinite
+    #[php(name = "isInfinite")]
+    pub fn is_infinite(&self) -> ExtResult<Self> {
+        let result = self
+            .inner
+            .is_infinite()
+            .map_err(|e| PolarsException::new(format!("Cannot check isInfinite: {}", e)))?;
+        Ok(Self {
+            inner: result.into_series(),
+        })
+    }
+
+    /// Check if the Series is sorted
+    #[php(name = "isSorted", defaults(descending = false))]
+    pub fn is_sorted(&self, descending: bool) -> ExtResult<bool> {
+        let name = self.inner.name().clone();
+        let df = DataFrame::new_infer_height(vec![Column::from(self.inner.clone())])
+            .map_err(|e| PolarsException::new(format!("isSorted failed: {}", e)))?;
+        let out = df
+            .lazy()
+            .select([col(name.as_str()).is_sorted(Some(descending), None)])
+            .collect()
+            .map_err(|e| PolarsException::new(format!("isSorted failed: {}", e)))?;
+        let s = out
+            .column(name.as_str())
+            .map_err(|e| PolarsException::new(format!("isSorted failed: {}", e)))?
+            .as_materialized_series_maintain_scalar();
+        match s.get(0) {
+            Ok(AnyValue::Boolean(b)) => Ok(b),
+            _ => Ok(false),
+        }
+    }
+
+    /// Check which values are present in another Series or array
+    /// @param \Polars\Series|array $other
+    #[php(name = "isIn", defaults(nullsEqual = false))]
+    pub fn is_in(&self, other: &Zval, nullsEqual: bool) -> ExtResult<Self> {
+        let other_series = zval_to_series_arg(other)?
+            .cast(self.inner.dtype())
+            .map_err(|e| PolarsException::new(format!("isIn failed to cast values: {}", e)))?;
+        let other_list = other_series
+            .implode()
+            .map_err(|e| PolarsException::new(format!("isIn failed: {}", e)))?
+            .into_series();
+        let name = self.inner.name().clone();
+        let df = DataFrame::new_infer_height(vec![Column::from(self.inner.clone())])
+            .map_err(|e| PolarsException::new(format!("isIn failed: {}", e)))?;
+        let out = df
+            .lazy()
+            .select([col(name.as_str()).is_in(lit(other_list), nullsEqual)])
+            .collect()
+            .map_err(|e| PolarsException::new(format!("isIn failed: {}", e)))?;
+        let result = out
+            .column(name.as_str())
+            .map_err(|e| PolarsException::new(format!("isIn failed: {}", e)))?
+            .as_materialized_series_maintain_scalar();
+        Ok(Self { inner: result })
+    }
+
+    /// Get the lower bound of the values that the dtype can hold
+    #[php(name = "lowerBound")]
+    pub fn lower_bound(&self) -> ExtResult<Zval> {
+        let name = self.inner.name().clone();
+        let df = DataFrame::new_infer_height(vec![Column::from(self.inner.clone())])
+            .map_err(|e| PolarsException::new(format!("lowerBound failed: {}", e)))?;
+        let out = df
+            .lazy()
+            .select([col(name.as_str()).lower_bound()])
+            .collect()
+            .map_err(|e| PolarsException::new(format!("lowerBound failed: {}", e)))?;
+        let s = out
+            .column(name.as_str())
+            .map_err(|e| PolarsException::new(format!("lowerBound failed: {}", e)))?
+            .as_materialized_series_maintain_scalar();
+        let value = s
+            .get(0)
+            .map_err(|e| PolarsException::new(format!("lowerBound failed: {}", e)))?
+            .into_static();
+        any_value_to_zval(value)
+    }
+
+    /// Get the upper bound of the values that the dtype can hold
+    #[php(name = "upperBound")]
+    pub fn upper_bound(&self) -> ExtResult<Zval> {
+        let name = self.inner.name().clone();
+        let df = DataFrame::new_infer_height(vec![Column::from(self.inner.clone())])
+            .map_err(|e| PolarsException::new(format!("upperBound failed: {}", e)))?;
+        let out = df
+            .lazy()
+            .select([col(name.as_str()).upper_bound()])
+            .collect()
+            .map_err(|e| PolarsException::new(format!("upperBound failed: {}", e)))?;
+        let s = out
+            .column(name.as_str())
+            .map_err(|e| PolarsException::new(format!("upperBound failed: {}", e)))?
+            .as_materialized_series_maintain_scalar();
+        let value = s
+            .get(0)
+            .map_err(|e| PolarsException::new(format!("upperBound failed: {}", e)))?
+            .into_static();
+        any_value_to_zval(value)
+    }
+
+    /// Get the count of each unique value (in order of appearance)
+    #[php(name = "uniqueCounts")]
+    pub fn unique_counts(&self) -> ExtResult<Self> {
+        let result = polars_ops::series::unique_counts(&self.inner)
+            .map_err(|e| PolarsException::new(format!("Cannot compute uniqueCounts: {}", e)))?;
+        Ok(Self { inner: result })
+    }
+
+    /// Get a DataFrame with the unique values and their counts
+    #[php(name = "valueCounts", defaults(sort = false, parallel = false, countName = "count".to_string(), normalize = false))]
+    pub fn value_counts(
+        &self,
+        sort: bool,
+        parallel: bool,
+        countName: String,
+        normalize: bool,
+    ) -> ExtResult<PhpDataFrame> {
+        let name = self.inner.name().clone();
+        if name.as_str() == countName {
+            return Err(PolarsException::new(format!(
+                "valueCounts count column name '{}' duplicates the Series name",
+                countName
+            )));
+        }
+        let df = DataFrame::new_infer_height(vec![Column::from(self.inner.clone())])
+            .map_err(|e| PolarsException::new(format!("valueCounts failed: {}", e)))?;
+        let out = df
+            .lazy()
+            .select([col(name.as_str()).value_counts(sort, parallel, &countName, normalize)])
+            .unnest(
+                Selector::ByName {
+                    names: vec![name.clone()].into(),
+                    strict: true,
+                },
+                None,
+            )
+            .collect()
+            .map_err(|e| PolarsException::new(format!("valueCounts failed: {}", e)))?;
+        Ok(PhpDataFrame::from(out))
+    }
+
+    /// Get a DataFrame with descriptive statistics of the Series
+    pub fn describe(&self) -> ExtResult<PhpDataFrame> {
+        let name = self.inner.name().clone();
+        if self.inner.dtype().is_numeric() {
+            let s = self
+                .inner
+                .cast(&DataType::Float64)
+                .map_err(|e| PolarsException::new(format!("describe failed: {}", e)))?;
+            let min = s
+                .min_reduce()
+                .ok()
+                .and_then(|sc| any_value_to_f64(sc.value()));
+            let max = s
+                .max_reduce()
+                .ok()
+                .and_then(|sc| any_value_to_f64(sc.value()));
+            let q25 = s
+                .quantile_reduce(0.25, QuantileMethod::Linear)
+                .ok()
+                .and_then(|sc| any_value_to_f64(sc.value()));
+            let q50 = s
+                .quantile_reduce(0.5, QuantileMethod::Linear)
+                .ok()
+                .and_then(|sc| any_value_to_f64(sc.value()));
+            let q75 = s
+                .quantile_reduce(0.75, QuantileMethod::Linear)
+                .ok()
+                .and_then(|sc| any_value_to_f64(sc.value()));
+            let stats: Vec<&str> = vec![
+                "count", "null_count", "mean", "std", "min", "25%", "50%", "75%", "max",
+            ];
+            let values: Vec<Option<f64>> = vec![
+                Some(self.inner.len() as f64),
+                Some(self.inner.null_count() as f64),
+                s.mean(),
+                s.std(1),
+                min,
+                q25,
+                q50,
+                q75,
+                max,
+            ];
+            let stat_col = Column::new(PlSmallStr::from("statistic"), stats);
+            let val_col = Column::new(name, values);
+            let df = DataFrame::new_infer_height(vec![stat_col, val_col])
+                .map_err(|e| PolarsException::new(format!("describe failed: {}", e)))?;
+            Ok(PhpDataFrame::from(df))
+        } else {
+            let min = self
+                .inner
+                .min_reduce()
+                .ok()
+                .map(|sc| any_value_to_display(sc.value()));
+            let max = self
+                .inner
+                .max_reduce()
+                .ok()
+                .map(|sc| any_value_to_display(sc.value()));
+            let stats: Vec<&str> = vec!["count", "null_count", "min", "max"];
+            let values: Vec<String> = vec![
+                self.inner.len().to_string(),
+                self.inner.null_count().to_string(),
+                min.unwrap_or_else(|| "null".to_string()),
+                max.unwrap_or_else(|| "null".to_string()),
+            ];
+            let stat_col = Column::new(PlSmallStr::from("statistic"), stats);
+            let val_col = Column::new(name, values);
+            let df = DataFrame::new_infer_height(vec![stat_col, val_col])
+                .map_err(|e| PolarsException::new(format!("describe failed: {}", e)))?;
+            Ok(PhpDataFrame::from(df))
+        }
     }
 
     // ==================== Boolean Operations ====================
@@ -1615,6 +1916,51 @@ fn zval_to_typed_scalar_series(reference: &Series, value: &Zval) -> ExtResult<Se
     let s = zval_to_scalar_series(reference, value)?;
     s.cast(reference.dtype())
         .map_err(|e| PolarsException::new(format!("Cannot cast fill value to Series dtype: {}", e)))
+}
+
+/// Convert a PHP Zval (a \\Polars\\Series or an array of values) to a Series
+fn zval_to_series_arg(value: &Zval) -> ExtResult<Series> {
+    if let Some(s) = value.extract::<&PhpSeries>() {
+        return Ok(s.inner.clone());
+    }
+    if let Some(arr) = value.array() {
+        let vals: Vec<Zval> = arr.values().map(|v: &Zval| v.shallow_clone()).collect();
+        return zval_vec_to_series("other", vals);
+    }
+    Err(PolarsException::new(format!(
+        "Expected a \\Polars\\Series or an array, got {}",
+        value.get_type()
+    )))
+}
+
+/// Convert a numeric Polars AnyValue to f64
+fn any_value_to_f64(av: &AnyValue) -> Option<f64> {
+    match av {
+        AnyValue::Float64(v) => Some(*v),
+        AnyValue::Float32(v) => Some(*v as f64),
+        AnyValue::Int64(v) => Some(*v as f64),
+        AnyValue::Int32(v) => Some(*v as f64),
+        AnyValue::Int16(v) => Some(*v as f64),
+        AnyValue::Int8(v) => Some(*v as f64),
+        AnyValue::UInt64(v) => Some(*v as f64),
+        AnyValue::UInt32(v) => Some(*v as f64),
+        AnyValue::UInt16(v) => Some(*v as f64),
+        AnyValue::UInt8(v) => Some(*v as f64),
+        _ => None,
+    }
+}
+
+/// Render a Polars AnyValue as a plain string (for describe() on non-numeric Series)
+fn any_value_to_display(av: &AnyValue) -> String {
+    match av {
+        AnyValue::Null => "null".to_string(),
+        AnyValue::Boolean(v) => v.to_string(),
+        AnyValue::String(v) => v.to_string(),
+        AnyValue::StringOwned(v) => v.to_string(),
+        AnyValue::Binary(v) => String::from_utf8_lossy(v).to_string(),
+        AnyValue::BinaryOwned(v) => String::from_utf8_lossy(v).to_string(),
+        other => format!("{:?}", other),
+    }
 }
 
 // ==================== Trait Implementations ====================

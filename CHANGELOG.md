@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 
 ## 0.6.0
 
+### New Series descriptive methods (#7)
+
+Implements the remaining `Series` descriptive methods from the Python API:
+
+- Chunks/memory: `chunkLengths()`, `nChunks()`, `estimatedSize()`, `hasNulls()`, `hasValidity()`
+- Masks: `isDuplicated()`, `isUnique()`, `isFirstDistinct()`, `isLastDistinct()`, `isFinite()`, `isInfinite()`, `isIn(other, nullsEqual)` (accepts a `Series` or an array), `isSorted(descending)`
+- Dtype bounds: `lowerBound()`, `upperBound()`
+- Counts: `uniqueCounts()`, `valueCounts(sort, parallel, countName, normalize)` (returns `DataFrame`)
+- `describe()` (returns a `DataFrame` with statistics)
+- New `compatibilty/Series.md` descriptive methods tracking table
+
 ### New Series modify/select methods (#9)
 
 Implements the remaining `Series` modify/select methods from the Python API:
