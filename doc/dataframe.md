@@ -1325,6 +1325,127 @@ Write DataFrame to a Parquet file.
 $df->writeParquet('output.parquet');
 ```
 
+### corr
+
+```{php:method} corr(?string $label = null): DataFrame
+```
+
+Return pairwise Pearson product-moment correlation coefficients between the numeric columns.
+Non-numeric columns are ignored; an exception is thrown if the DataFrame has no numeric columns.
+
+:param string|null $label: If given, a column with this name containing the numeric column names (row labels) is prepended
+:returns: DataFrame - correlation matrix with one row and column per numeric column
+:raises Polars\\Exception: If there are no numeric columns
+
+**Example:**
+
+```php
+$df = new DataFrame([
+    'foo' => [1, 2, 3],
+    'bar' => [3, 2, 1],
+    'ham' => [7, 8, 9],
+]);
+$corr = $df->corr();
+$corr = $df->corr('cols'); // with an extra label column
+```
+
+### mapColumns
+
+```{php:method} mapColumns(string|string[] $columns, callable $function): DataFrame
+```
+
+Apply a custom function to the given columns, replacing each with the returned Series.
+The callback receives a `Polars\Series` and must return a `Polars\Series` of the same length.
+This method is much slower than the native expression API; only use it if you cannot implement
+your logic otherwise.
+
+:param string|string[] $columns: Column name or list of column names
+:param callable $function: Function that receives a `Polars\Series` and returns a `Polars\Series` of the same length
+:returns: DataFrame
+:raises Polars\\Exception: If a column is not found, the callback is not callable, or the returned `Series` has a different length
+
+**Example:**
+
+```php
+$df = new DataFrame([
+    'a' => [1, 2, 3],
+    'b' => [4.0, 5.0, 6.0],
+]);
+$result = $df->mapColumns('a', fn (Series $s) => $s->reverse());
+$result = $df->mapColumns(['a', 'b'], fn (Series $s) => $s->reverse());
+```
+
+### mapRows
+
+```{php:method} mapRows(callable $function): DataFrame
+```
+
+Apply a custom function over the rows of the DataFrame.
+Each row is passed to the callback as an associative array (column name => value) and the
+callback must return an associative array for the new row; the output schema is inferred from
+the first returned row, and missing keys are filled with null.
+Unlike Python Polars (which passes rows as tuples), rows are passed as associative arrays.
+This method is much slower than the native expression API; only use it if you cannot implement
+your logic otherwise.
+
+:param callable $function: Function that receives the row as an associative array and returns an associative array
+:returns: DataFrame
+:raises Polars\\Exception: If the callback does not return an array
+
+**Example:**
+
+```php
+$df = new DataFrame([
+    'a' => [1, 2, 3],
+    'b' => [4, 5, 6],
+]);
+$result = $df->mapRows(fn (array $row) => ['sum' => $row['a'] + $row['b']]);
+```
+
+### serialize
+
+```{php:method} serialize(?string $file = null, string $format = 'binary'): ?string
+```
+
+Serialize this DataFrame to a payload string. By default the payload is the binary Arrow IPC
+format; passing `'json'` serializes to a JSON string instead. If `$file` is given, the payload
+is written to that file and null is returned. Serialization is not stable across Polars versions.
+
+:param string|null $file: Optional file path; if given, the payload is written to this file and null is returned
+:param string $format: `'binary'` (Arrow IPC, default) or `'json'`
+:returns: string|null - the serialized payload, or null if written to a file
+:raises Polars\\Exception: On an unknown format or I/O failure
+
+**Example:**
+
+```php
+$payload = $df->serialize();            // binary (Arrow IPC) payload
+$json = $df->serialize(format: 'json'); // JSON string
+$df->serialize('/tmp/df.bin');         // writes to file, returns null
+```
+
+### deserialize (static)
+
+```{php:method} deserialize(string $source, string $format = 'binary'): DataFrame
+```
+
+Create a DataFrame from a serialized payload (static method).
+If `$source` is a path to an existing file, the file is read instead.
+The format must match the one used to serialize.
+
+:param string $source: Serialized payload, or a path to an existing file
+:param string $format: `'binary'` (default) or `'json'`
+:returns: DataFrame
+:raises Polars\\Exception: On an unknown format or deserialization failure
+
+**Example:**
+
+```php
+$df2 = DataFrame::deserialize($df->serialize());
+$df3 = DataFrame::deserialize($jsonPayload, 'json');
+$df4 = DataFrame::deserialize('/tmp/df.bin');
+```
+
 ### __toString
 
 ```{php:method} __toString(): string

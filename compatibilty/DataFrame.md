@@ -147,6 +147,11 @@ All attributes that can be modified in place will have getter and setter methods
 | read_parquet               | readParquet            | [X]             | [ ]        | Static method on DataFrame class                                                      |
 | write_parquet              | writeParquet           | [X]             | [ ]        |                                                                                       |
 | **Miscellaneous**          |                        | -----           | -----      |                                                                                       |
+| corr                       | corr                   | [X]             | [X]        | Only numeric columns; optional `$label` prepends a column with the row labels         |
+| deserialize                | deserialize            | [X]             | [X]        | Static method; source is the serialized payload string, or a path to an existing file |
+| map_columns                | mapColumns             | [X]             | [X]        | Columns are selected by name (string or array), not by selector                       |
+| map_rows                   | mapRows                | [X]             | [X]        | Rows are passed to the callback as associative arrays (Python passes tuples); output schema inferred from the first returned row, no `return_dtype`/`inference_size` params |
+| serialize                  | serialize              | [X]             | [X]        | `binary` format is Arrow IPC, `json` returns a JSON string                           |
 | __str__                    | __toString             | [X]             | [ ]        |                                                                                       |
 
 ## GroupBy `Polars\DataFrame\GroupBy`

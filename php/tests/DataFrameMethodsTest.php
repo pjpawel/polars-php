@@ -856,4 +856,144 @@ class DataFrameMethodsTest extends TestCase
         $this->assertEquals(1, $result->height());
         $this->assertEquals(5, $result->row(0)['cnt']);
     }
+
+    public function testCorr(): void
+    {
+        $df = new DataFrame([
+            'foo' => [1, 2, 3],
+            'bar' => [3, 2, 1],
+            'ham' => [7, 8, 9],
+        ]);
+        $corr = $df->corr();
+        $this->assertInstanceOf(DataFrame::class, $corr);
+        $this->assertEquals(['foo', 'bar', 'ham'], $corr->columns);
+        $this->assertEquals(3, $corr->height());
+        $row0 = $corr->row(0);
+        $this->assertEqualsWithDelta(1.0, $row0['foo'], 1e-9);
+        $this->assertEqualsWithDelta(-1.0, $row0['bar'], 1e-9);
+        $this->assertEqualsWithDelta(1.0, $row0['ham'], 1e-9);
+        $row1 = $corr->row(1);
+        $this->assertEqualsWithDelta(-1.0, $row1['foo'], 1e-9);
+        $this->assertEqualsWithDelta(1.0, $row1['bar'], 1e-9);
+    }
+
+    public function testCorrWithLabel(): void
+    {
+        $df = new DataFrame([
+            'foo' => [1, 2, 3],
+            'bar' => [3, 2, 1],
+        ]);
+        $corr = $df->corr('cols');
+        $this->assertEquals(['cols', 'foo', 'bar'], $corr->columns);
+        $this->assertEquals('foo', $corr->row(0)['cols']);
+        $this->assertEquals('bar', $corr->row(1)['cols']);
+    }
+
+    public function testCorrWithoutNumericColumnsThrows(): void
+    {
+        $df = new DataFrame([
+            'name' => ['Alice', 'Bob', 'Charlie'],
+        ]);
+        $this->expectException(\Exception::class);
+        $df->corr();
+    }
+
+    public function testMapColumns(): void
+    {
+        $df = new DataFrame([
+            'a' => [1, 2, 3],
+            'b' => [4.0, 5.0, 6.0],
+        ]);
+        $result = $df->mapColumns('a', fn (Series $s) => $s->reverse());
+        $this->assertInstanceOf(DataFrame::class, $result);
+        $this->assertEquals(['a', 'b'], $result->columns);
+        $this->assertEquals([3, 2, 1], $result->row(0)['a']);
+        $this->assertEquals([1, 2, 3], $result->row(2)['a']);
+        $this->assertEqualsWithDelta(4.0, $result->row(0)['b'], 1e-9);
+    }
+
+    public function testMapColumnsWithMultipleColumns(): void
+    {
+        $df = new DataFrame([
+            'a' => [1, 2, 3],
+            'b' => [4, 5, 6],
+        ]);
+        $result = $df->mapColumns(['a', 'b'], fn (Series $s) => $s->reverse());
+        $this->assertEquals([3, 2, 1], $result->column('a')->toArray());
+        $this->assertEquals([6, 5, 4], $result->column('b')->toArray());
+    }
+
+    public function testMapColumnsWithWrongLengthThrows(): void
+    {
+        $df = new DataFrame([
+            'a' => [1, 2, 3],
+        ]);
+        $this->expectException(\Exception::class);
+        $df->mapColumns('a', fn (Series $s) => new Series('a', [1, 2]));
+    }
+
+    public function testMapRows(): void
+    {
+        $df = new DataFrame([
+            'a' => [1, 2, 3],
+            'b' => [4, 5, 6],
+        ]);
+        $result = $df->mapRows(fn (array $row) => [
+            'sum' => $row['a'] + $row['b'],
+            'label' => $row['a'] > 1 ? 'big' : 'small',
+        ]);
+        $this->assertInstanceOf(DataFrame::class, $result);
+        $this->assertEquals(['sum', 'label'], $result->columns);
+        $this->assertEquals(3, $result->height());
+        $this->assertEquals(5, $result->row(0)['sum']);
+        $this->assertEquals('small', $result->row(0)['label']);
+        $this->assertEquals(7, $result->row(1)['sum']);
+        $this->assertEquals('big', $result->row(1)['label']);
+    }
+
+    public function testMapRowsWithNonArrayReturnThrows(): void
+    {
+        $df = new DataFrame([
+            'a' => [1, 2, 3],
+        ]);
+        $this->expectException(\Exception::class);
+        $df->mapRows(fn (array $row) => 42);
+    }
+
+    public function testSerializeAndDeserializeBinary(): void
+    {
+        $df = $this->createDf();
+        $payload = $df->serialize();
+        $this->assertIsString($payload);
+        $this->assertNotEquals('', $payload);
+        $restored = DataFrame::deserialize($payload);
+        $this->assertTrue($df->equals($restored));
+    }
+
+    public function testSerializeAndDeserializeJson(): void
+    {
+        $df = $this->createDf();
+        $payload = $df->serialize(format: 'json');
+        $this->assertIsString($payload);
+        $restored = DataFrame::deserialize($payload, 'json');
+        $this->assertTrue($df->equals($restored));
+    }
+
+    public function testSerializeToFileAndDeserializeFromFile(): void
+    {
+        $df = $this->createDf();
+        $path = sys_get_temp_dir() . '/polars_serialize_test_' . uniqid() . '.bin';
+        $this->assertNull($df->serialize($path));
+        $this->assertFileExists($path);
+        $restored = DataFrame::deserialize($path);
+        $this->assertTrue($df->equals($restored));
+        unlink($path);
+    }
+
+    public function testSerializeWithUnknownFormatThrows(): void
+    {
+        $df = $this->createDf();
+        $this->expectException(\Exception::class);
+        $df->serialize(format: 'yaml');
+    }
 }

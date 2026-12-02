@@ -6,18 +6,21 @@ use crate::exception::{ExtResult, PolarsException};
 use crate::expression::PolarsExpr;
 use crate::lazy_group_by::PhpLazyGroupBy;
 use crate::series::PhpSeries;
+use ext_php_rs::binary::Binary;
+use ext_php_rs::convert::IntoZval;
 use ext_php_rs::flags::DataType as PhpDataType;
 use ext_php_rs::prelude::*;
-use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
+use ext_php_rs::types::{ArrayKey, ZendCallable, ZendClassObject, ZendHashTable, Zval};
 use ext_php_rs::zend::ce;
-use polars::lazy::dsl::{all, col, lit, Expr};
+use polars::lazy::dsl::{Expr, all, col, lit};
 use polars::prelude::{
-    Column, CsvParseOptions, CsvReadOptions, CsvWriter, DataFrame, IntoLazy, IntoSeries, JoinArgs,
-    JoinCoalesce, JoinType, JoinValidation, JsonFormat, JsonReader, JsonWriter, OptFlags,
-    ParquetWriter, PlSmallStr, QuantileMethod, Selector, SerReader, SerWriter, SortMultipleOptions,
-    UniqueKeepStrategy,
+    Column, CsvParseOptions, CsvReadOptions, CsvWriter, DataFrame, DataType, IntoLazy, IntoSeries,
+    IpcReader, IpcWriter, JoinArgs, JoinCoalesce, JoinType, JoinValidation, JsonFormat, JsonReader,
+    JsonWriter, OptFlags, ParquetWriter, PlSmallStr, QuantileMethod, Selector, SerReader,
+    SerWriter, SortMultipleOptions, UniqueKeepStrategy, pearson_corr,
 };
 use std::collections::HashMap;
+use std::io::Cursor;
 
 fn parse_array_to_cols_by_keys(data: &ZendHashTable) -> ExtResult<Vec<Column>> {
     let mut columns = Vec::new();
@@ -2044,6 +2047,318 @@ impl PhpDataFrame {
             .collect()
             .map_err(|e| PolarsException::new(format!("SQL collect failed: {}", e)))?;
         Ok(Self { inner })
+    }
+
+    // ==================== Miscellaneous ====================
+
+    /// Return pairwise Pearson product-moment correlation coefficients between the numeric columns
+    /// @param string|null $label If given, a column with this name containing the numeric column names (row labels) is prepended
+    /// @return \Polars\DataFrame
+    /// @throws Polars\Exception
+    #[php(defaults(label = None))]
+    pub fn corr(&self, label: Option<String>) -> ExtResult<Self> {
+        let numeric_names: Vec<String> = self
+            .inner
+            .columns()
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.dtype(),
+                    DataType::Int8
+                        | DataType::Int16
+                        | DataType::Int32
+                        | DataType::Int64
+                        | DataType::UInt8
+                        | DataType::UInt16
+                        | DataType::UInt32
+                        | DataType::UInt64
+                        | DataType::Float32
+                        | DataType::Float64
+                )
+            })
+            .map(|c| c.name().to_string())
+            .collect();
+        if numeric_names.is_empty() {
+            return Err(PolarsException::new(
+                "corr requires at least one numeric column".to_string(),
+            ));
+        }
+        let mut matrix: Vec<Vec<f64>> =
+            vec![Vec::with_capacity(numeric_names.len()); numeric_names.len()];
+        for a in &numeric_names {
+            let exprs: Vec<Expr> = numeric_names
+                .iter()
+                .map(|b| {
+                    pearson_corr(
+                        col(a.as_str()).cast(DataType::Float64),
+                        col(b.as_str()).cast(DataType::Float64),
+                    )
+                    .alias(b.as_str())
+                })
+                .collect();
+            let row = self
+                .inner
+                .clone()
+                .lazy()
+                .select(exprs)
+                .with_optimizations(OptFlags::EAGER)
+                .collect()
+                .map_err(|e| PolarsException::new(format!("corr failed: {}", e)))?;
+            for (j, col_item) in row.columns().iter().enumerate() {
+                let value = col_item
+                    .get(0)
+                    .map_err(|e| PolarsException::new(format!("corr failed: {}", e)))?;
+                let corr = match value {
+                    polars::prelude::AnyValue::Float64(f) => f,
+                    polars::prelude::AnyValue::Null => f64::NAN,
+                    other => {
+                        return Err(PolarsException::new(format!(
+                            "corr returned unexpected value: {}",
+                            other
+                        )));
+                    }
+                };
+                matrix[j].push(corr);
+            }
+        }
+        let mut columns: Vec<Column> = Vec::with_capacity(numeric_names.len() + 1);
+        if let Some(name) = &label {
+            columns.push(Column::new(
+                PlSmallStr::from(name.as_str()),
+                numeric_names.clone(),
+            ));
+        }
+        for (j, name) in numeric_names.iter().enumerate() {
+            columns.push(Column::new(
+                PlSmallStr::from(name.as_str()),
+                matrix[j].clone(),
+            ));
+        }
+        let df = DataFrame::new_infer_height(columns)
+            .map_err(|e| PolarsException::new(format!("corr failed: {}", e)))?;
+        Ok(Self { inner: df })
+    }
+
+    /// Apply a custom function to the given columns, replacing each with the returned Series
+    /// @param string|string[] $columns Column name or list of column names
+    /// @param callable $function Function that receives a \Polars\Series and must return a \Polars\Series of the same length
+    /// @return \Polars\DataFrame
+    /// @throws Polars\Exception
+    #[php(name = "mapColumns")]
+    pub fn map_columns(&self, columns: &Zval, function: &Zval) -> ExtResult<Self> {
+        let names: Vec<String> = if let Some(name) = columns.string() {
+            vec![name]
+        } else if let Some(arr) = columns.array() {
+            let names: Vec<String> = arr.values().filter_map(|v| v.string()).collect();
+            if names.len() != arr.len() {
+                return Err(PolarsException::new(
+                    "mapColumns expects a column name string or a list of column name strings"
+                        .to_string(),
+                ));
+            }
+            names
+        } else {
+            return Err(PolarsException::new(
+                "mapColumns expects a column name string or a list of column name strings"
+                    .to_string(),
+            ));
+        };
+        if names.is_empty() {
+            return Err(PolarsException::new(
+                "mapColumns requires at least one column".to_string(),
+            ));
+        }
+        let callable = ZendCallable::new_owned(function.shallow_clone()).map_err(|_| {
+            PolarsException::new("mapColumns expects a callable as second argument".to_string())
+        })?;
+        let mut df = self.inner.clone();
+        for name in &names {
+            let col = df
+                .column(name.as_str())
+                .map_err(|e| PolarsException::new(format!("Column '{}' not found: {}", name, e)))?
+                .clone();
+            let arg = ZendClassObject::new(PhpSeries {
+                inner: col.take_materialized_series(),
+            })
+            .into_zval(false)
+            .map_err(|e| {
+                PolarsException::new(format!("Failed to pass column to callback: {}", e))
+            })?;
+            let result = callable
+                .try_call(vec![&arg])
+                .map_err(|e| PolarsException::new(format!("mapColumns callback failed: {}", e)))?;
+            let series: &PhpSeries = result.extract::<&PhpSeries>().ok_or_else(|| {
+                PolarsException::new(
+                    "mapColumns callback must return a \\Polars\\Series".to_string(),
+                )
+            })?;
+            if series.inner.len() != df.height() {
+                return Err(PolarsException::new(format!(
+                    "mapColumns callback returned a Series of length {} but the DataFrame has {} rows",
+                    series.inner.len(),
+                    df.height()
+                )));
+            }
+            let new_name = series.inner.name().to_string();
+            let mut new_col = Column::from(series.inner.clone());
+            new_col.rename(PlSmallStr::from(name.as_str()));
+            df.replace(name.as_str(), new_col)
+                .map_err(|e| PolarsException::new(format!("mapColumns failed: {}", e)))?;
+            if new_name != *name {
+                df.rename(name.as_str(), PlSmallStr::from(new_name.as_str()))
+                    .map_err(|e| PolarsException::new(format!("mapColumns failed: {}", e)))?;
+            }
+        }
+        Ok(Self { inner: df })
+    }
+
+    /// Apply a custom function over the rows of the DataFrame
+    /// Each row is passed to the callback as an associative array (column name => value);
+    /// the callback must return an associative array for the new row
+    /// @param callable $function
+    /// @return \Polars\DataFrame
+    /// @throws Polars\Exception
+    #[php(name = "mapRows")]
+    pub fn map_rows(&self, function: &Zval) -> ExtResult<Self> {
+        let callable = ZendCallable::new_owned(function.shallow_clone()).map_err(|_| {
+            PolarsException::new("mapRows expects a callable as first argument".to_string())
+        })?;
+        let height = self.inner.height();
+        if height == 0 {
+            return Ok(Self {
+                inner: DataFrame::new_infer_height(Vec::new())
+                    .map_err(|e| PolarsException::new(format!("mapRows failed: {}", e)))?,
+            });
+        }
+        let frame_columns = self.inner.columns();
+        let mut names: Vec<String> = Vec::new();
+        let mut data: Vec<Vec<Zval>> = Vec::new();
+        for row_idx in 0..height {
+            let mut row: HashMap<String, Zval> = HashMap::with_capacity(frame_columns.len());
+            for col_item in frame_columns {
+                let col_name = col_item.name().to_string();
+                let value = col_item
+                    .get(row_idx)
+                    .map_err(|e| PolarsException::new(format!("mapRows failed: {}", e)))?;
+                let zval = any_value_to_zval(value)?;
+                row.insert(col_name, zval);
+            }
+            let mut arg = Zval::new();
+            arg.set_array(row)
+                .map_err(|e| PolarsException::new(format!("mapRows failed: {}", e)))?;
+            let result = callable
+                .try_call(vec![&arg])
+                .map_err(|e| PolarsException::new(format!("mapRows callback failed: {}", e)))?;
+            let arr = result.array().ok_or_else(|| {
+                PolarsException::new("mapRows callback must return an array".to_string())
+            })?;
+            if names.is_empty() {
+                for (key, _) in arr.iter() {
+                    names.push(match &key {
+                        ArrayKey::String(s) => s.clone(),
+                        ArrayKey::Str(s) => s.to_string(),
+                        ArrayKey::Long(i) => i.to_string(),
+                        _ => key.to_string(),
+                    });
+                }
+                if names.is_empty() {
+                    return Err(PolarsException::new(
+                        "mapRows callback must return a non-empty array".to_string(),
+                    ));
+                }
+                data = vec![Vec::with_capacity(height); names.len()];
+            }
+            for (i, name) in names.iter().enumerate() {
+                let value = arr
+                    .iter()
+                    .find(|(key, _)| key.to_string() == *name)
+                    .map(|(_, v)| v.shallow_clone())
+                    .unwrap_or_else(Zval::null);
+                data[i].push(value);
+            }
+        }
+        let mut columns: Vec<Column> = Vec::with_capacity(names.len());
+        for (i, name) in names.iter().enumerate() {
+            columns.push(col_vals_to_column(name, data[i].clone())?);
+        }
+        let df = DataFrame::new_infer_height(columns)
+            .map_err(|e| PolarsException::new(format!("mapRows failed: {}", e)))?;
+        Ok(Self { inner: df })
+    }
+
+    /// Serialize this DataFrame to a payload string (and optionally write it to a file)
+    /// @param string|null $file If given, the payload is written to this file and null is returned
+    /// @param string $format "binary" (Arrow IPC, default) or "json"
+    /// @return string|null
+    /// @throws Polars\Exception
+    #[php(defaults(file = None, format = "binary".to_string()))]
+    pub fn serialize(&self, file: Option<String>, format: String) -> ExtResult<Option<Binary<u8>>> {
+        let bytes = match format.as_str() {
+            "binary" => {
+                let mut buf: Vec<u8> = Vec::new();
+                IpcWriter::new(&mut buf)
+                    .finish(&mut self.inner.clone())
+                    .map_err(|e| PolarsException::new(format!("Failed to serialize: {}", e)))?;
+                buf
+            }
+            "json" => {
+                let mut buf: Vec<u8> = Vec::new();
+                JsonWriter::new(&mut buf)
+                    .with_json_format(JsonFormat::Json)
+                    .finish(&mut self.inner.clone())
+                    .map_err(|e| PolarsException::new(format!("Failed to serialize: {}", e)))?;
+                buf
+            }
+            other => {
+                return Err(PolarsException::new(format!(
+                    "Unknown serialize format: {}. Supported: binary, json",
+                    other
+                )));
+            }
+        };
+        match file {
+            Some(path) => {
+                std::fs::write(&path, bytes)
+                    .map_err(|e| PolarsException::new(format!("Failed to write file: {}", e)))?;
+                Ok(None)
+            }
+            None => Ok(Some(Binary(bytes))),
+        }
+    }
+
+    /// Create a DataFrame from a serialized payload (static method)
+    /// @param string $source Serialized payload (binary IPC data or JSON string); if it is a path to an existing file, the file is read instead
+    /// @param string $format "binary" (default) or "json"; must match the format used to serialize
+    /// @return \Polars\DataFrame
+    /// @throws Polars\Exception
+    #[php(defaults(format = "binary".to_string()))]
+    pub fn deserialize(source: Binary<u8>, format: String) -> ExtResult<Self> {
+        let mut bytes: Vec<u8> = source.into();
+        if let Ok(source_str) = String::from_utf8(bytes.clone()) {
+            if std::fs::metadata(&source_str)
+                .map(|m| m.is_file())
+                .unwrap_or(false)
+            {
+                bytes = std::fs::read(&source_str)
+                    .map_err(|e| PolarsException::new(format!("Failed to read file: {}", e)))?;
+            }
+        }
+        let df = match format.as_str() {
+            "binary" => IpcReader::new(Cursor::new(bytes))
+                .finish()
+                .map_err(|e| PolarsException::new(format!("Failed to deserialize: {}", e)))?,
+            "json" => JsonReader::new(Cursor::new(bytes))
+                .with_json_format(JsonFormat::Json)
+                .finish()
+                .map_err(|e| PolarsException::new(format!("Failed to deserialize: {}", e)))?,
+            other => {
+                return Err(PolarsException::new(format!(
+                    "Unknown deserialize format: {}. Supported: binary, json",
+                    other
+                )));
+            }
+        };
+        Ok(Self { inner: df })
     }
 }
 
